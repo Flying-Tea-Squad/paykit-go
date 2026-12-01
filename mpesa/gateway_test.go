@@ -761,9 +761,9 @@ func TestNewWithClient_AutoGenerateSecurityCredential(t *testing.T) {
 
 	client := &Client{} // dummy client, not used for these tests
 	cfg := Config{
-		BusinessShortCode:  "174379",
-		InitiatorPassword:  password,
-		CertificatePEM:     certPEM,
+		BusinessShortCode: "174379",
+		InitiatorPassword: password,
+		CertificatePEM:    certPEM,
 	}
 
 	gw, err := NewWithClient(client, cfg)
