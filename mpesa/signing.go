@@ -29,14 +29,22 @@ func generateTimestamp() string {
 	return formatTimestamp(time.Now())
 }
 
-// GenerateSecurityCredentialErrors for type-safe error handling
-var (
-	ErrEmptyInitiatorPassword = errors.New("mpesa: initiator password cannot be empty")
-	ErrEmptyCertificate       = errors.New("mpesa: certificate PEM cannot be empty")
-	ErrInvalidCertificatePEM  = errors.New("mpesa: invalid certificate PEM")
-	ErrNonRSAKey              = errors.New("mpesa: certificate does not contain a valid RSA public key")
-	ErrEncryptionFailed       = errors.New("mpesa: security credential encryption failed")
-)
+// ErrEmptyInitiatorPassword is returned when the initiator password is empty.
+var ErrEmptyInitiatorPassword = errors.New("mpesa: initiator password cannot be empty")
+
+// ErrEmptyCertificate is returned when the certificate PEM is empty.
+var ErrEmptyCertificate = errors.New("mpesa: certificate PEM cannot be empty")
+
+// ErrInvalidCertificatePEM is returned when the certificate PEM is invalid,
+// encrypted, contains trailing data, or uses an unsupported format.
+var ErrInvalidCertificatePEM = errors.New("mpesa: invalid certificate PEM")
+
+// ErrNonRSAKey is returned when the certificate does not contain a valid RSA public key
+// (e.g., ECDSA key, key size < 2048 bits, or public exponent < 2).
+var ErrNonRSAKey = errors.New("mpesa: certificate does not contain a valid RSA public key")
+
+// ErrEncryptionFailed is returned when RSA PKCS#1 v1.5 encryption fails.
+var ErrEncryptionFailed = errors.New("mpesa: security credential encryption failed")
 
 // GenerateSecurityCredential encrypts the initiator password using Safaricom's X.509
 // public key certificate with RSA PKCS#1 v1.5 padding and returns the Base64-encoded ciphertext.
