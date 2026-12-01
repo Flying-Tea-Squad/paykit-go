@@ -176,6 +176,18 @@ func TestGenerateSecurityCredential_EmptyPassword(t *testing.T) {
 	require.ErrorIs(t, err, ErrEmptyInitiatorPassword)
 }
 
+func TestGenerateSecurityCredential_WhitespaceOnlyPassword(t *testing.T) {
+	_, certPEM := generateTestCertificate(t)
+	_, err := GenerateSecurityCredential("   ", certPEM)
+	require.ErrorIs(t, err, ErrEmptyInitiatorPassword)
+}
+
+func TestGenerateSecurityCredential_TabOnlyPassword(t *testing.T) {
+	_, certPEM := generateTestCertificate(t)
+	_, err := GenerateSecurityCredential("\t\n", certPEM)
+	require.ErrorIs(t, err, ErrEmptyInitiatorPassword)
+}
+
 func TestGenerateSecurityCredential_EmptyCert(t *testing.T) {
 	_, err := GenerateSecurityCredential("password", nil)
 	require.ErrorIs(t, err, ErrEmptyCertificate)

@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -54,7 +55,8 @@ var ErrEncryptionFailed = errors.New("mpesa: security credential encryption fail
 //
 // Parameters:
 //   - initiatorPassword: The plaintext initiator password (e.g., "testapi" password from Daraja portal).
-//     Must not be empty. Must not contain trailing newlines (use printf '%s' when generating from files).
+//     Must not be empty or whitespace-only. Leading/trailing whitespace is trimmed.
+//     Must not contain trailing newlines (use printf '%s' when generating from files).
 //   - certPEM: Safaricom's public certificate in PEM format. Accepts either:
 //   - "CERTIFICATE" block (X.509 certificate) — parsed via x509.ParseCertificate
 //   - "PUBLIC KEY" block (PKIX public key) — parsed via x509.ParsePKIXPublicKey
@@ -81,7 +83,7 @@ var ErrEncryptionFailed = errors.New("mpesa: security credential encryption fail
 //	credential, err := mpesa.GenerateSecurityCredential("MyInitiatorPassword", []byte(certPEM))
 func GenerateSecurityCredential(initiatorPassword string, certPEM []byte) (string, error) {
 	// 1. Validate inputs
-	if initiatorPassword == "" {
+	if strings.TrimSpace(initiatorPassword) == "" {
 		return "", ErrEmptyInitiatorPassword
 	}
 	if len(certPEM) == 0 {
