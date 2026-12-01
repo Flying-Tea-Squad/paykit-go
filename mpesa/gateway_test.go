@@ -4,17 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
 	"github.com/stretchr/testify/require"
@@ -576,7 +571,7 @@ func TestGateway_Disburse_Validations(t *testing.T) {
 // --- Auto-generated SecurityCredential tests ---
 
 func TestNew_AutoGenerateSecurityCredential(t *testing.T) {
-	privateKey, certPEM := generateTestCertificateForGateway(t)
+	privateKey, certPEM := generateTestCertificate(t)
 	password := "TestInitiatorPassword123"
 
 	cfg := Config{
@@ -601,7 +596,7 @@ func TestNew_AutoGenerateSecurityCredential(t *testing.T) {
 }
 
 func TestNew_NoAutoGenerate_WhenSecurityCredentialProvided(t *testing.T) {
-	_, certPEM := generateTestCertificateForGateway(t)
+	_, certPEM := generateTestCertificate(t)
 	password := "TestInitiatorPassword123"
 	explicitCred := "explicitly-provided-credential"
 
@@ -636,7 +631,7 @@ func TestNew_Error_WhenOnlyPasswordProvided(t *testing.T) {
 }
 
 func TestNew_Error_WhenOnlyCertProvided(t *testing.T) {
-	_, certPEM := generateTestCertificateForGateway(t)
+	_, certPEM := generateTestCertificate(t)
 
 	cfg := Config{
 		ConsumerKey:       "key",
@@ -674,7 +669,7 @@ invalid
 }
 
 func TestNew_ConfigNotMutated(t *testing.T) {
-	_, certPEM := generateTestCertificateForGateway(t)
+	_, certPEM := generateTestCertificate(t)
 	password := "TestInitiatorPassword123"
 
 	originalCfg := Config{
@@ -716,7 +711,7 @@ func TestNew_STKPushOnly_NoCredentialNeeded(t *testing.T) {
 }
 
 func TestNew_SecurityCredentialPrecedence_ExplicitOverAuto(t *testing.T) {
-	_, certPEM := generateTestCertificateForGateway(t)
+	_, certPEM := generateTestCertificate(t)
 	password := "TestInitiatorPassword123"
 	explicitCred := "explicit-credential"
 
@@ -756,24 +751,4 @@ not a valid cert
 	gw, err := New(cfg)
 	require.NoError(t, err, "malformed cert should be ignored when SecurityCredential is explicit")
 	require.Equal(t, explicitCred, gw.cfg.SecurityCredential)
-}
-
-// Test helper for gateway tests
-func generateTestCertificateForGateway(t *testing.T) (*rsa.PrivateKey, []byte) {
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	certTemplate := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "Test CA"},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	certDER, err := x509.CreateCertificate(rand.Reader, certTemplate, certTemplate, &privateKey.PublicKey, privateKey)
-	require.NoError(t, err)
-
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
-	return privateKey, certPEM
 }
