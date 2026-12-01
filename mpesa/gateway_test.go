@@ -752,3 +752,74 @@ not a valid cert
 	require.NoError(t, err, "malformed cert should be ignored when SecurityCredential is explicit")
 	require.Equal(t, explicitCred, gw.cfg.SecurityCredential)
 }
+
+// --- NewWithClient auto-generation tests ---
+
+func TestNewWithClient_AutoGenerateSecurityCredential(t *testing.T) {
+	privateKey, certPEM := generateTestCertificate(t)
+	password := "TestInitiatorPassword123"
+
+	client := &Client{} // dummy client, not used for these tests
+	cfg := Config{
+		BusinessShortCode:  "174379",
+		InitiatorPassword:  password,
+		CertificatePEM:     certPEM,
+	}
+
+	gw, err := NewWithClient(client, cfg)
+	require.NoError(t, err)
+	require.NotEmpty(t, gw.cfg.SecurityCredential, "SecurityCredential should be auto-generated")
+
+	// Verify the generated credential can be decrypted back to the password
+	ciphertext, err := base64.StdEncoding.DecodeString(gw.cfg.SecurityCredential)
+	require.NoError(t, err)
+	decrypted, err := rsa.DecryptPKCS1v15(rand.Reader, privateKey, ciphertext)
+	require.NoError(t, err)
+	require.Equal(t, password, string(decrypted))
+}
+
+func TestNewWithClient_NoAutoGenerate_WhenSecurityCredentialProvided(t *testing.T) {
+	_, certPEM := generateTestCertificate(t)
+	password := "TestInitiatorPassword123"
+	explicitCred := "explicitly-provided-credential"
+
+	client := &Client{}
+	cfg := Config{
+		BusinessShortCode:  "174379",
+		SecurityCredential: explicitCred,
+		InitiatorPassword:  password,
+		CertificatePEM:     certPEM,
+	}
+
+	gw, err := NewWithClient(client, cfg)
+	require.NoError(t, err)
+	require.Equal(t, explicitCred, gw.cfg.SecurityCredential, "explicit SecurityCredential should take precedence")
+}
+
+func TestNewWithClient_Error_WhenOnlyPasswordProvided(t *testing.T) {
+	client := &Client{}
+	cfg := Config{
+		BusinessShortCode: "174379",
+		InitiatorPassword: "password",
+		// CertificatePEM omitted
+	}
+
+	_, err := NewWithClient(client, cfg)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "both InitiatorPassword and CertificatePEM are required")
+}
+
+func TestNewWithClient_Error_WhenOnlyCertProvided(t *testing.T) {
+	_, certPEM := generateTestCertificate(t)
+
+	client := &Client{}
+	cfg := Config{
+		BusinessShortCode: "174379",
+		CertificatePEM:    certPEM,
+		// InitiatorPassword omitted
+	}
+
+	_, err := NewWithClient(client, cfg)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "both InitiatorPassword and CertificatePEM are required")
+}
