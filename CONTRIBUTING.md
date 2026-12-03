@@ -364,6 +364,6 @@ When reporting an issue, please include:
 
 ## Code of Conduct
 
-Please be respectful and constructive in all interactions. We welcome contributors of all experience levels and strive to maintain a friendly, collaborative environment.
+This project adheres to the [Code of Conduct](CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code. Please be respectful and constructive in all interactions—we welcome contributors of all experience levels and strive to maintain a friendly, collaborative environment.
 
 Happy coding! 🚀

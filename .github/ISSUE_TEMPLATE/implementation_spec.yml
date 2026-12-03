@@ -1,0 +1,65 @@
+name: Implementation Spec
+description: Detailed engineering specification for an approved feature, fix, or milestone task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for approved engineering tasks and milestone specifications (typically titled with Conventional Commits, e.g. `feat(mpesa): ...` or `fix(core): ...`).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Concise overview of what is being implemented or fixed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context & Background
+      description: Architectural motivation, ADR references, milestone goals, or root cause analysis.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Expected Behavior & Scope
+      description: Concrete behavioral requirements, edge cases, and API contracts.
+    validations:
+      required: true
+
+  - type: textarea
+    id: guide
+    attributes:
+      label: Implementation Guide (Optional)
+      description: File-by-file breakdown or suggested implementation steps.
+      placeholder: |
+        1. Update `...`
+        2. Add unit tests in `...`
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Passing Gates & Verification
+      description: Required tests, lints, and acceptance criteria.
+      value: |
+        - [ ] Unit and integration tests covering the new/updated behavior
+        - [ ] `go test -v -race ./...` and `golangci-lint run ./...` pass cleanly
+    validations:
+      required: true
+
+  - type: textarea
+    id: relations
+    attributes:
+      label: Relations & Blockers (Optional)
+      description: Milestone, upstream dependencies, and downstream issues.
+      placeholder: |
+        - **Milestone**:
+        - **Blocked by**: None
+        - **Blocking**: None
+    validations:
+      required: false
