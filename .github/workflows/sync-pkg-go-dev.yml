@@ -1,0 +1,41 @@
+name: Sync Go Module Proxy
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Module version tag to index (e.g., v0.2.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  sync-proxy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger proxy.golang.org and pkg.go.dev indexing
+        env:
+          MODULE: github.com/${{ github.repository }}
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semantic version tag: ${VERSION}"
+            exit 1
+          fi
+
+          echo "Requesting module metadata from proxy.golang.org for ${MODULE}@${VERSION}..."
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+            "https://proxy.golang.org/${MODULE}/@v/${VERSION}.info"
+          echo ""
+
+          echo "Requesting documentation fetch on pkg.go.dev for ${MODULE}@${VERSION}..."
+          curl -fsSL -X POST \
+            "https://pkg.go.dev/fetch/${MODULE}@${VERSION}" || true
+          echo ""

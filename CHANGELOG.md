@@ -33,8 +33,8 @@ Initial pre-1.0 public release consolidating **Milestone 1 (Core Architecture, D
   - `mpesa`: Daraja 2.0 OAuth token manager, `Client`, and `Gateway` (`Charge` via STK Push, `QueryStatus` via STK Push query, `Disburse` via B2C, `Refund` via transaction reversal, C2B URL registration/simulation, STK callback parsing, and RSA X.509 `SecurityCredential` generation).
   - `airtel`: OAuth2 client-credentials token manager and core request/response domain types.
   - `pesapal`: API v3 domain types and IPN notification models.
-- **Documentation & Contributor Experience**:
-  - Package-level Godoc overviews, runnable `Example*` tests, newcomer `README.md` with quickstarts and package overview, `CHANGELOG.md`, and documentation conventions in `CONTRIBUTING.md`.
+- **Documentation, Release & Contributor Experience**:
+  - Package-level Godoc overviews, runnable `Example*` tests, newcomer `README.md` with quickstarts and package overview, `CHANGELOG.md`, documentation conventions in `CONTRIBUTING.md`, and automated `proxy.golang.org` / `pkg.go.dev` indexing workflow on `v*` tag pushes.
 
 ### Deprecated
 
