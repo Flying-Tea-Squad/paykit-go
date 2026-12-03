@@ -5,7 +5,7 @@ package paykit
 //
 // Amount and Phone are required for mobile money collections. Callers should format
 // Kenyan phone numbers using [FormatKenyanPhone] before populating the Phone field.
-// IdempotencyKey is highly recommended to prevent duplicate charges across retries.
+// IdempotencyKey is forwarded to providers supporting deduplication, though callers should still reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
 type ChargeRequest struct {
 	// Amount is the transaction amount in minor units with currency (e.g., paykit.NewKES(100.50)).
 	Amount Money `json:"amount"`
@@ -20,7 +20,9 @@ type ChargeRequest struct {
 	// Reference is the merchant's internal order, invoice, or account reference identifier.
 	Reference string `json:"reference,omitempty"`
 
-	// IdempotencyKey prevents duplicate processing of identical charge requests across retries.
+	// IdempotencyKey is sent to providers that support request deduplication across retries.
+	// Deduplication is provider-dependent and not guaranteed by the key alone; callers should
+	// reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
 	// CallbackURL is the webhook endpoint where the provider posts asynchronous payment results.
@@ -33,8 +35,9 @@ type ChargeRequest struct {
 // DisbursementRequest encapsulates parameters required to disburse funds to a recipient
 // (e.g., B2C mobile money payout, salary distribution, or vendor payment).
 //
-// Amount and Phone are required. IdempotencyKey should be specified to protect against
-// double-payouts during transient network failures.
+// Amount and Phone are required. IdempotencyKey is forwarded to providers supporting
+// deduplication, though callers should still reconcile ambiguous outcomes or enforce
+// application-level deduplication before retrying payouts.
 type DisbursementRequest struct {
 	// Amount is the disbursement sum in minor currency units with currency.
 	Amount Money `json:"amount"`
@@ -51,7 +54,9 @@ type DisbursementRequest struct {
 	// Reference is the merchant's internal tracking identifier for the disbursement.
 	Reference string `json:"reference,omitempty"`
 
-	// IdempotencyKey prevents duplicate disbursement execution across retries.
+	// IdempotencyKey is sent to providers that support disbursement deduplication across retries.
+	// Deduplication is provider-dependent and not guaranteed by the key alone; callers should
+	// reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
 	// CallbackURL receives provider delivery notifications for the payout.
@@ -90,7 +95,9 @@ type RefundRequest struct {
 	// Reason details why the refund is being initiated.
 	Reason string `json:"reason,omitempty"`
 
-	// IdempotencyKey prevents duplicate refund requests across retries.
+	// IdempotencyKey is sent to providers that support refund deduplication across retries.
+	// Deduplication is provider-dependent and not guaranteed by the key alone; callers should
+	// reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
 	// Metadata holds optional provider parameters.
@@ -102,7 +109,7 @@ type BalanceRequest struct {
 	// Currency optionally limits the balance check to a specific currency ledger (e.g., "KES").
 	Currency string `json:"currency,omitempty"`
 
-	// IdempotencyKey prevents duplicate balance queries.
+	// IdempotencyKey is an optional deduplication key sent to providers that support it.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
 	// Metadata holds provider-specific parameters.

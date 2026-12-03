@@ -85,7 +85,7 @@ type Gateway interface {
 //
 // # Synchronous vs. Asynchronous Settlement
 //
-// Depending on the payment provider, [Disburse] may complete synchronously or return
+// Depending on the payment provider, Disburse may complete synchronously or return
 // an in-flight status ([StatusProcessing]), with final payout confirmation delivered
 // via an asynchronous webhook callback.
 //
@@ -107,7 +107,7 @@ type Disburser interface {
 // asynchronous notifications (IPNs or webhooks) from a payment provider into a normalized [Event].
 //
 // Providers that send asynchronous webhook notifications implement this interface.
-// It is typically utilized by [webhook.Receiver] to verify incoming HTTP callback requests:
+// It is typically utilized by [github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver] to verify incoming HTTP callback requests:
 //
 //	if wh, ok := gw.(paykit.WebhookHandler); ok {
 //	    event, err := wh.ParseAndVerify(req)

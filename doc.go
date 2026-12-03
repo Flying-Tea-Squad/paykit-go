@@ -21,9 +21,11 @@
 //   - [BalanceChecker]: Implemented by providers supporting merchant ledger and available
 //     balance queries ([BalanceChecker.CheckBalance]).
 //
-// Callers discover optional capabilities at runtime using standard Go type assertions:
+// Callers discover optional capabilities at runtime using standard Go type assertions
+// (assuming a provider such as [github.com/Flying-Tea-Squad/paykit-go/bogus] has been
+// registered via blank import or [Register]):
 //
-//	gw, err := paykit.Get("mpesa")
+//	gw, err := paykit.Get("bogus")
 //	if err != nil {
 //	    log.Fatalf("failed to get gateway: %v", err)
 //	}
@@ -73,22 +75,28 @@
 // respective packages (e.g., mpesa.New, airtel.New, bogus.New). This approach offers
 // full compile-time type safety and explicit configuration:
 //
-//	client := mpesa.New(mpesa.Config{
+//	client, err := mpesa.New(mpesa.Config{
 //	    ConsumerKey:    "your-key",
 //	    ConsumerSecret: "your-secret",
-//	    PassKey:        "your-passkey",
+//	    Passkey:        "your-passkey",
 //	    ShortCode:      "174379",
-//	    Environment:    mpesa.Sandbox,
+//	    Environment:    mpesa.EnvironmentSandbox,
 //	})
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //
 // 2. Dynamic Driver Registry: Register and resolve gateways dynamically by provider name using
 // [Register] and [Get], modeled after the standard library database/sql package.
-// Providers register themselves with [Register], or applications can import driver packages
-// for blank side-effect registration:
+// Applications can register factories with [Register], or blank-import provider packages
+// that self-register in init() (currently [github.com/Flying-Tea-Squad/paykit-go/bogus]):
 //
-//	import _ "github.com/Flying-Tea-Squad/paykit-go/driver"
+//	import (
+//	    "github.com/Flying-Tea-Squad/paykit-go"
+//	    _ "github.com/Flying-Tea-Squad/paykit-go/bogus"
+//	)
 //
-//	gw, err := paykit.Get("mpesa")
+//	gw, err := paykit.Get("bogus")
 //
 // # Synchronous vs. Asynchronous Lifecycle Semantics
 //
@@ -101,7 +109,7 @@
 //   - Final settlement is communicated asynchronously via provider callbacks (webhooks),
 //     delivering a terminal state: [StatusSuccess], [StatusFailed], [StatusCancelled],
 //     or [StatusTimeout].
-//   - Callers should use the [webhook] package to process callbacks, and use
+//   - Callers should use the [github.com/Flying-Tea-Squad/paykit-go/webhook] package to process callbacks, and use
 //     [TransactionStatus.IsTerminal] to verify whether a transaction has reached its final state.
 //
 // # Error Semantics: Transport Errors vs. Provider Rejections
@@ -123,6 +131,6 @@
 // # Concurrency Safety
 //
 // All PayKit capability interface implementations ([Gateway], [Disburser], [WebhookHandler],
-// [BalanceChecker]), as well as the [webhook.Receiver] and [Money] value objects, are safe
+// [BalanceChecker]), as well as the [github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver] and [Money] value objects, are safe
 // for concurrent use across multiple goroutines.
 package paykit
