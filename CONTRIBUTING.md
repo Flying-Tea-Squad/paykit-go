@@ -5,7 +5,24 @@ First off, thank you for considering contributing to **paykit-go**! 🎉
 Our goal is to build a production-ready, capability-based Go SDK providing a unified interface for integrating African payment providers such as M-Pesa, Airtel Money, and Pesapal.
 Every contribution—whether it's code, documentation, bug reports, or feature suggestions—is deeply appreciated.
 
-This guide covers the shared development toolchain, local development and verification workflows, coding and architectural standards, and pull request guidelines.
+This guide covers the shared development toolchain, local development and verification workflows, coding and documentation standards, testing expectations, and pull request guidelines.
+
+---
+
+## Table of Contents
+
+- [Getting Started](#getting-started)
+- [Development Setup and Toolchain](#development-setup-and-toolchain)
+- [Local Verification and Pre-Push Checks](#local-verification-and-pre-push-checks)
+- [Project Structure and Architecture](#project-structure-and-architecture)
+- [Coding Guidelines](#coding-guidelines)
+- [Documentation Standards and Conventions](#documentation-standards-and-conventions)
+- [Testing Standards](#testing-standards)
+- [Commit Messages](#commit-messages)
+- [Pull Request Guidelines](#pull-request-guidelines)
+- [Adding a New Payment Provider](#adding-a-new-payment-provider)
+- [Reporting Issues](#reporting-issues)
+- [Code of Conduct](#code-of-conduct)
 
 ---
 
@@ -44,7 +61,7 @@ Branch naming examples:
 
 ---
 
-## Development Setup & Toolchain
+## Development Setup and Toolchain
 
 ### Mise Toolchain
 
@@ -105,7 +122,7 @@ Mise automatically activates and installs task-specific tools when running these
 
 ---
 
-## Local Verification & Pre-Push Checks
+## Local Verification and Pre-Push Checks
 
 Contributors must test and verify changes locally before pushing, whether GitHub Actions is currently available or not. Relying solely on hosted CI is not permitted.
 
@@ -128,18 +145,19 @@ This task automatically formats all Go, shell, and markdown files, applies suppo
 
 ---
 
-## Project Structure & Architecture
+## Project Structure and Architecture
 
 ```terminal
 paykit-go/
-├── gateway/          # Provider registry and gateway abstractions
-├── bogus/            # Test gateway implementation
+├── gateway.go        # Core capability interfaces (Gateway, Disburser, WebhookHandler, BalanceChecker)
+├── registry.go       # Dynamic provider registration and lookup
+├── bogus/            # Deterministic in-memory test gateway implementation
 ├── mpesa/            # Safaricom M-Pesa provider adapter and client
 ├── airtel/           # Airtel Money provider adapter and client
 ├── pesapal/          # Pesapal provider adapter and client
 ├── webhook/          # Webhook receiver and verification utilities
 ├── driver/           # Import-all entrypoint for drivers
-└── docs/             # Architecture decision records and specifications
+└── docs/             # Architecture decision records and dedicated guides
 ```
 
 ### Capability-Based Interface Architecture
@@ -158,18 +176,52 @@ Refer to [ADR 0001: Capability-Based Interface Architecture](docs/adr/0001-capab
 - Keep functions small, focused, and free of unnecessary abstractions.
 - Prefer composition over inheritance.
 
-### Package Design & Naming
+### Package Design and Naming
 
 - **Shallow Nesting**: Avoid deep package hierarchies (e.g., avoid `internal/transport/http/client/v1`). Keep the package layout shallow, clean, and flat (maximum 1–2 levels deep).
-- **Idiomatic Naming**: Use short, lowercase, single-word package names (`paykit`, `mpesa`, `airtel`, `pesapal`, `gateway`). Never use underscores, dashes, or mixedCaps in package names.
+- **Idiomatic Naming**: Use short, lowercase, single-word package names (`paykit`, `mpesa`, `airtel`, `pesapal`, `webhook`). Never use underscores, dashes, or mixedCaps in package names.
 - **No Stutter**: Avoid redundant names where the package name repeats the enclosing directory or type (e.g., avoid `transport.TransportClient` or `client.ClientConfig`).
 
 ### Cross-Package Exported Symbol Documentation
 
-- **Purpose & Intent**: Every exported type, interface, function, method, and package-level constant must be documented with conventional Godoc comments explaining its purpose and consumer usage.
+- **Purpose and Intent**: Every exported type, interface, function, method, and package-level constant must be documented with conventional Godoc comments explaining its purpose and consumer usage.
 - **Consumer-Centric Focus**: Godoc comments must clearly explain **when** to use the symbol and **how** to use it without coupling consumers to internal mechanics. The intent of each exported symbol is to expose a specific public capability or piece of data.
 - **Caller-Facing Side Effects**: Disclose caller-facing side effects explicitly in Godoc comments (e.g., consuming or mutating an `io.Reader` such as `r.Body`, acquiring locks, modifying inputs, or mutating persistent state).
 - **Implementation Comments**: Internal mechanics, algorithmic choices, and implementation details must be documented using regular internal comments (`// ...`) within function bodies or unexported symbols, never in public Godoc comments.
+
+---
+
+## Documentation Standards and Conventions
+
+Because [`pkg.go.dev`](https://pkg.go.dev/github.com/Flying-Tea-Squad/paykit-go) and Go IDEs index `main` directly as the live API reference, all repository documentation—including `README.md`, `CHANGELOG.md`, `docs/`, package-level `doc.go` files, and Godoc comments—must follow these standards:
+
+### 1. Document Working Features Only
+
+- **Implemented Capabilities Only**: Only document features, configuration options, and APIs as working once they are implemented in the codebase. Document new capabilities in the pull requests that introduce them rather than ahead of implementation.
+- **Prose vs. Code Examples**: High-level architectural mentions in prose (e.g., noting planned providers or design goals) are fine when clearly framed as context, but copy-pasteable code snippets must never call unimplemented constructors, stubbed drivers, or hypothetical APIs.
+
+### 2. Verified, Runnable Examples
+
+- **Compilation and Accuracy**: Every Go snippet in Markdown guides must compile cleanly against the current module, use exact exported symbol names, and demonstrate proper error handling (including distinguishing transport/validation errors `err != nil` from provider rejections `!resp.Success`).
+- **Testable Godoc Examples**: Prefer runnable `Example*` functions in `example_test.go` (`package <pkg>_test`) with `// Output:` assertions where deterministic output is possible so `go test ./...` continuously verifies documentation accuracy.
+- **Safe Placeholders**: Use clearly fictional, deterministic placeholder values (such as environment variable lookups `os.Getenv(...)` or test MSISDNs like `0712345678`). Never include real credentials, sandbox keys, or personally identifiable information (PII).
+
+### 3. Tone, Relevance, and Longevity
+
+- **Clear, Objective Tone**: Write concise, direct, developer-focused prose aimed at helping newcomers and integrators succeed quickly. Avoid marketing fluff, ambiguous jargon, or unnecessary verbosity.
+- **Avoid Volatile Information**: Keep `README.md` and long-lived guides free of ephemeral details—such as issue counts, completion percentages, short-lived timelines, or transient sprint notes—that rapidly become outdated as the project evolves.
+
+### 4. Navigation, Structure, and Formatting
+
+- **Headings and Anchors**: Use clear, hierarchical ATX headings (`##`, `###`) with plain, consistent wording so anchor links resolve predictably across GitHub and `pkg.go.dev`.
+- **Tables of Contents**: Include and maintain a top-level `## Table of Contents` in multi-section guides (`README.md`, `CONTRIBUTING.md`, and long-form docs under `docs/`) for quick navigation and referencing.
+- **Cross-Package Godoc Links**: In Go doc comments, use full module import paths (e.g., `[github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver]`) when linking to symbols in packages not directly imported by that file so `pkg.go.dev` renders clickable links.
+- **Automated Formatting**: Format all Markdown files with Prettier (`mise run markdown:format`) and verify zero broken relative links before submitting a pull request.
+
+### 5. Incremental Updates vs. Dedicated Guides
+
+- **Update Existing Docs Thoughtfully**: When completing features or milestone documentation tasks, update existing sections in `README.md`, `CHANGELOG.md`, and package `doc.go` files where appropriate to reflect current SDK capabilities without duplicating sections or overwriting unrelated content.
+- **Create Dedicated Guides When Warranted**: Do not force deep or specialized topics into `README.md`. When provider-specific workflows, webhook security setups, or architectural decisions merit dedicated coverage, add focused documents under `docs/` and link to them cleanly.
 
 ---
 
@@ -192,7 +244,7 @@ Run all tests with the race detector before submitting a pull request:
 go test -v -race ./...
 ```
 
-### Test Fixtures & Mock Data
+### Test Fixtures and Mock Data
 
 - Fixtures for provider responses belong inside each provider's `fixtures/` directory.
 - Fixtures and mocks must be **deterministic, fictional, centralized, resettable**, and compliant with provider API contracts.
@@ -272,10 +324,10 @@ Before finalizing your pull request and requesting review, verify the following:
 - **Branch Freshness**: Your branch is rebased on current `origin/main`.
 - **Local CI Cleanliness**: `mise run pre-push` or `mise run ci` passes cleanly (`build`, `check`, `test`, `test-dev`).
 - **Tests & Coverage**: Comprehensive blackbox and whitebox tests are included.
-- **Exported Symbols**: Exported types, interfaces, and methods are documented with consumer-centric Godoc comments disclosing side effects.
+- **Exported Symbols & Docs**: Exported symbols include consumer-centric Godoc comments disclosing side effects, and any Markdown changes follow [Documentation Standards and Conventions](#documentation-standards-and-conventions).
 - **Architecture Alignment**: Changes conform to ADR 0001 capability interfaces and error envelopes.
 - **Acceptance Evidence**: Verification evidence is included in the PR description.
-- **Clean Git Footprint**: Commits are atomic and clean, with zero leaked machine paths, local worktrees, or internal planning scratchpads.
+- **Clean Git Footprint**: Commits are atomic and clean, with zero secrets or sensitive data.
 
 ---
 
@@ -290,7 +342,7 @@ When implementing a new payment provider:
 5. Map provider-specific error codes to PayKit standard codes by adding a provider namespace entry to `gatewayErrorMap` in `errors.go`. Use the existing PayKit error constants (e.g., `ErrUserCancelled`, `ErrInsufficientFunds`) as values, and introduce new taxonomy constants for error types not yet covered.
 6. Include deterministic test fixtures and mocked HTTP test coverage.
 7. Provide comprehensive blackbox and whitebox tests.
-8. Document provider-specific configuration and register the driver if appropriate.
+8. Document provider-specific configuration, package `doc.go`, runnable `Example*` tests, and relevant `README.md` / `CHANGELOG.md` updates (or dedicated guides under `docs/` where warranted).
 
 ---
 
