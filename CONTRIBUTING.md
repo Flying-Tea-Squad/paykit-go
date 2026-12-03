@@ -202,18 +202,22 @@ Because [`pkg.go.dev`](https://pkg.go.dev/github.com/Flying-Tea-Squad/paykit-go)
 
 ### 2. Verified, Runnable Examples
 
-- **Compilation and Accuracy**: Every Go snippet in Markdown guides must compile cleanly against the current module, use exact exported symbol names, and demonstrate proper error handling (including distinguishing transport/validation errors `err != nil` from provider rejections `!resp.Success`).
-- **Testable Godoc Examples**: Prefer runnable `Example*` functions in `example_test.go` (`package <pkg>_test`) with `// Output:` assertions where deterministic output is possible so `go test ./...` continuously verifies documentation accuracy.
-- **Safe Placeholders**: Use clearly fictional, deterministic placeholder values (such as environment variable lookups `os.Getenv(...)` or test MSISDNs like `0712345678`). Never include real credentials, sandbox keys, or personally identifiable information (PII).
+- **Prefer Testable Examples**: Any code snippet meant to be viewed as an example should be a [testable example](https://go.dev/blog/examples) (`Example*` functions in `example_test.go` under `package <pkg>_test`) following standard Go naming (`Example()`, `Example<Type>()`, `Example<Func>()`, `Example<Type>_<Method>()`) and `// Output:` verification conventions so every push verifies examples compile and pass.
+- **Avoid Inline Pseudocode Snippets**: Short inline code blocks in doc comments are allowed for brief prose illustrations, but avoid uncompiled pseudocode or multi-line "snippets" for examples—prefer testable examples in `example_test.go` with no cross-file unexported references so `pkg.go.dev` synthesizes a complete, copy-pasteable `package main` program.
+- **Separate Examples from Regular Tests**: Keep `Example*` functions in `example_test.go` and do not mix them with regular `Test*` functions. Examples do not replace unit or integration tests, though they still help verify that public API behavior has not broken after changes.
+- **Markdown Compilation and Safe Placeholders**: Every Go snippet in Markdown guides must compile cleanly against the current module, use exact exported symbol names, and demonstrate proper error handling (distinguishing transport/validation errors `err != nil` from provider rejections `!resp.Success`). Use clearly fictional, deterministic placeholders (`os.Getenv(...)`, `0712345678`); never include real credentials or personally identifiable information (PII).
 
 ### 3. Tone, Relevance, and Longevity
 
-- **Clear, Objective Tone**: Write concise, direct, developer-focused prose aimed at helping newcomers and integrators succeed quickly. Avoid marketing fluff, ambiguous jargon, or unnecessary verbosity.
-- **Avoid Volatile Information**: Keep `README.md` and long-lived guides free of ephemeral details—such as issue counts, completion percentages, short-lived timelines, or transient sprint notes—that rapidly become outdated as the project evolves.
+- **Clear, Objective Tone**: Write concise, direct, developer-focused prose aimed at helping newcomers and integrators succeed quickly. Complex topics deserve a clear, thorough explanation, while straightforward APIs should stay brief.
+- **Explain Named Concepts Once**: If a concept has a concrete name, explain it clearly once and refer to it by that concrete name later instead of repeating the explanation.
+- **Expand Abbreviations on First Use**: When an abbreviation is used multiple times, write it out in full on first encounter as close as possible to where it is used most.
+- **Avoid Irrelevant History and Volatile Claims**: Omit historical migration notes, replaced symbol names, or ephemeral metrics (issue counts, completion percentages, sprint timelines) that do not help someone use or extend the current APIs.
 
 ### 4. Navigation, Structure, and Formatting
 
-- **Headings and Anchors**: Use clear, hierarchical ATX headings (`##`, `###`) with plain, consistent wording so anchor links resolve predictably across GitHub and `pkg.go.dev`.
+- **Headings and Anchors**: Use clear, hierarchical ATX headings (`##`, `###`) in Markdown files with plain, consistent wording so anchor links resolve predictably across GitHub and `pkg.go.dev`.
+- **No Headings in Symbol Doc Comments**: Package-level `doc.go` files may use `# Headings`, but doc comments attached to constants, types, functions, and methods must avoid `# Headings` because `pkg.go.dev` renders them awkwardly inside symbol sections.
 - **Tables of Contents**: Include and maintain a top-level `## Table of Contents` in multi-section guides (`README.md`, `CONTRIBUTING.md`, and long-form docs under `docs/`) for quick navigation and referencing.
 - **Cross-Package Godoc Links**: In Go doc comments, use full module import paths (e.g., `[github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver]`) when linking to symbols in packages not directly imported by that file so `pkg.go.dev` renders clickable links.
 - **Automated Formatting**: Format all Markdown files with Prettier (`mise run markdown:format`) and verify zero broken relative links before submitting a pull request.
