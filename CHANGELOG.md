@@ -19,7 +19,7 @@ Initial pre-1.0 public release consolidating **Milestone 1 (Core Architecture, D
   - Immutable minor-unit `Money` value type (`NewMoney`, `NewKES`) with safe arithmetic, comparison, and JSON serialization.
   - Kenyan MSISDN validation and canonical E.164 normalization (`FormatKenyanPhone`, `IsValidKenyanPhone`).
   - Standardized payment error taxonomy, sentinel errors, and provider-namespaced error mapping (`MapGatewayErrorCode`).
-  - Dynamic provider registry (`Register`, `Get`, `Drivers`).
+  - Dynamic provider registry (`Register`, `Get`, `RegisteredGateways`).
 - **HTTP Transport & Security (`paykit`)**:
   - Resilient `HTTPClient` with configurable timeouts, context propagation, and opt-in retry policies for mutating requests.
   - Automated PII and sensitive credential scrubbing helpers for safe logging and diagnostics.
