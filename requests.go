@@ -1,48 +1,45 @@
 package paykit
 
-// ChargeRequest encapsulates parameters required to initiate a customer payment collection
-// (e.g., SIM Toolkit STK Push, USSD prompt, or hosted order checkout).
+// ChargeRequest holds parameters for initiating a customer payment collection
+// (for example, STK Push, USSD prompt, or hosted checkout).
 //
-// Amount and Phone are required for mobile money collections. Callers should format
-// Kenyan phone numbers using [FormatKenyanPhone] before populating the Phone field.
-// IdempotencyKey is forwarded to providers supporting deduplication, though callers should still reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
+// Amount and Phone are required for mobile money collections. Format Kenyan
+// phone numbers with [FormatKenyanPhone] before populating Phone.
 type ChargeRequest struct {
-	// Amount is the transaction amount in minor units with currency (e.g., paykit.NewKES(100.50)).
+	// Amount is the transaction amount in minor units with currency (e.g., NewKES(100.50)).
 	Amount Money `json:"amount"`
 
 	// Phone is the customer's phone number in E.164 format (e.g., "254712345678").
-	// Format with [FormatKenyanPhone] for Kenyan numbers.
 	Phone string `json:"phone,omitempty"`
 
 	// Description is a human-readable memo or statement descriptor for the charge.
 	Description string `json:"description,omitempty"`
 
-	// Reference is the merchant's internal order, invoice, or account reference identifier.
+	// Reference is the merchant's internal order, invoice, or account reference.
 	Reference string `json:"reference,omitempty"`
 
 	// IdempotencyKey is sent to providers that support request deduplication across retries.
-	// Deduplication is provider-dependent and not guaranteed by the key alone; callers should
-	// reconcile ambiguous outcomes or enforce application-level deduplication before retrying.
+	// Deduplication depends on provider support and is not guaranteed by the key alone;
+	// callers should reconcile ambiguous outcomes or enforce application-level deduplication
+	// before retrying.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 
 	// CallbackURL is the webhook endpoint where the provider posts asynchronous payment results.
 	CallbackURL string `json:"callback_url,omitempty"`
 
-	// Metadata contains optional provider-specific or custom merchant key-value parameters.
+	// Metadata holds optional provider-specific or custom merchant key-value parameters.
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
-// DisbursementRequest encapsulates parameters required to disburse funds to a recipient
-// (e.g., B2C mobile money payout, salary distribution, or vendor payment).
+// DisbursementRequest holds parameters for disbursing funds to a recipient
+// (for example, a B2C mobile payout, salary payment, or vendor settlement).
 //
-// Amount and Phone are required. IdempotencyKey is forwarded to providers supporting
-// deduplication, though callers should still reconcile ambiguous outcomes or enforce
-// application-level deduplication before retrying payouts.
+// Amount and Phone are required.
 type DisbursementRequest struct {
-	// Amount is the disbursement sum in minor currency units with currency.
+	// Amount is the disbursement sum in minor units with currency.
 	Amount Money `json:"amount"`
 
-	// Phone is the recipient MSISDN formatted in E.164 (e.g., "2547XXXXXXXX").
+	// Phone is the recipient phone number in E.164 format (e.g., "254712345678").
 	Phone string `json:"phone,omitempty"`
 
 	// RecipientName is the optional registered full name of the receiving party.

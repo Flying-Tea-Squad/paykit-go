@@ -7,24 +7,20 @@ import (
 	"strings"
 )
 
-// Money represents an immutable monetary amount in minor units (cents) with an ISO-4217 currency code.
+// Money represents an immutable monetary amount in integer minor units (cents)
+// paired with an International Organization for Standardization (ISO) 4217
+// currency code.
 //
-// By storing amounts in integer minor units (e.g., 10050 for KES 100.50), Money avoids
-// floating-point precision loss and rounding issues common in financial computations.
-//
-// Money values are immutable. Arithmetic methods ([Money.Add], [Money.Sub], [Money.Mul], [Money.Cmp])
-// return new Money instances and enforce currency matching.
+// Storing minor units (for example, 10050 for KES 100.50) avoids floating-point
+// rounding errors. Arithmetic methods ([Money.Add], [Money.Sub], [Money.Cmp])
+// return new Money values and panic if the two currencies differ.
 type Money struct {
 	amount   int64
 	currency string
 }
 
-// NewMoney creates a Money value from minor units (cents) and an ISO-4217 currency code.
-// The currency code is automatically trimmed and converted to uppercase.
-//
-// Example:
-//
-//	m := paykit.NewMoney(10050, "KES") // KES 100.50
+// NewMoney creates a Money value from minor units (cents) and an ISO 4217 currency code.
+// The currency code is trimmed and converted to uppercase.
 func NewMoney(minorUnits int64, currency string) Money {
 	return Money{
 		amount:   minorUnits,
@@ -32,11 +28,8 @@ func NewMoney(minorUnits int64, currency string) Money {
 	}
 }
 
-// NewKES creates a Money value from Kenyan shillings in major units (e.g., 100.50).
-// The input is converted to cents (minor units) by multiplying by 100 and rounding.
-//
-// For example, NewKES(100.50) creates a Money value representing 10050 KES cents.
-// If shillings is NaN or Inf, a zero-value KES Money is returned.
+// NewKES creates a Money value from Kenyan shillings in major units (for example, 100.50),
+// multiplying by 100 and rounding to cents. NaN and Inf inputs return zero KES.
 func NewKES(shillings float64) Money {
 	if math.IsNaN(shillings) || math.IsInf(shillings, 0) {
 		return Money{amount: 0, currency: "KES"}
@@ -50,30 +43,24 @@ func (m Money) Amount() int64 {
 	return m.amount
 }
 
-// Currency returns the uppercase ISO-4217 currency code (e.g., "KES", "USD").
+// Currency returns the uppercase ISO 4217 currency code (e.g., "KES", "USD").
 func (m Money) Currency() string {
 	return m.currency
 }
 
-// IsZero reports whether the monetary amount is zero.
+// IsZero reports whether the amount is zero.
 func (m Money) IsZero() bool {
 	return m.amount == 0
 }
 
-// String returns a human-readable representation in major units with the currency code.
-//
-// Example:
-//
-//	paykit.NewKES(100.50).String() // "KES 100.50"
+// String formats Money in major units with its currency code (e.g., "KES 100.50").
 func (m Money) String() string {
 	major := float64(m.amount) / 100
 	return fmt.Sprintf("%s %.2f", m.currency, major)
 }
 
 // Float64 returns the amount in major units as a float64.
-//
-// Caution: Float64 should only be used for display or legacy integrations.
-// Prefer [Money.Amount] for precise financial calculations and persistence.
+// Use only for display or legacy integrations; prefer [Money.Amount] for calculations and storage.
 func (m Money) Float64() float64 {
 	return float64(m.amount) / 100
 }
@@ -147,7 +134,7 @@ func (m *Money) UnmarshalJSON(data []byte) error {
 type TransactionStatus string
 
 const (
-	// StatusPendingAction indicates the transaction awaits customer action (e.g., entering PIN on an STK Push).
+	// StatusPendingAction indicates the transaction awaits customer action (e.g., entering a Personal Identification Number (PIN) on an STK Push).
 	// This is a non-terminal state.
 	StatusPendingAction TransactionStatus = "pending_action"
 

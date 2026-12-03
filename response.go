@@ -4,15 +4,12 @@ import (
 	"encoding/json"
 )
 
-// ChargeResponse represents the result of a customer payment charge initiation.
+// ChargeResponse holds the result of a [Gateway.Charge] call.
 //
-// On asynchronous rails (such as M-Pesa STK Push), a successful charge call returns
-// Success == true with Status set to a non-terminal state ([StatusPendingAction] or
-// [StatusProcessing]), indicating the prompt was sent to the customer's phone.
-// Final payment confirmation is delivered via asynchronous webhook.
-//
-// If the provider rejects the initiation (e.g., invalid phone number or invalid credentials),
-// Success is false, Message contains human-readable feedback, and Status may be [StatusFailed].
+// On asynchronous rails, Success == true with [StatusPendingAction] or
+// [StatusProcessing] means the prompt was accepted, not that funds settled; final
+// settlement arrives via webhook. If the provider rejected the initiation,
+// Success is false and Message describes the reason.
 type ChargeResponse struct {
 	// Success indicates whether the charge request was accepted by the provider.
 	Success bool `json:"success"`

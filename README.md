@@ -28,7 +28,7 @@
 
 ## Overview
 
-African mobile money and payment aggregator APIs operate primarily through asynchronous push prompts (such as M-Pesa STK Push and Airtel USSD Push), out-of-band PIN authorization, and webhook callbacks rather than synchronous two-phase card authorizations.
+African mobile money and payment aggregator APIs operate primarily through asynchronous push prompts (such as M-Pesa SIM Toolkit (STK) Push and Airtel Unstructured Supplementary Service Data (USSD) Push), out-of-band Personal Identification Number (PIN) authorization, and webhook callbacks rather than synchronous two-phase card authorizations.
 
 `paykit-go` models these payment flows natively in Go using composable capability interfaces:
 
@@ -45,9 +45,9 @@ Callers program against the shared `paykit` domain types and discover optional p
 
 - **Capability-Based Interfaces**: Decouple application checkout and payout logic from provider-specific HTTP payloads while preserving runtime capability discovery.
 - **Exact Minor-Unit Money**: Immutable `paykit.Money` value type (`paykit.NewKES`, `paykit.NewMoney`) backed by `int64` minor units (cents) and ISO-4217 currency codes to prevent floating-point rounding errors.
-- **Kenyan MSISDN Normalization**: `paykit.FormatKenyanPhone` validates and normalizes `07xx`, `01xx`, `+254`, and `254` inputs into canonical 12-digit E.164 format (`2547XXXXXXXX` / `2541XXXXXXXX`).
+- **Kenyan MSISDN Normalization**: `paykit.FormatKenyanPhone` validates and normalizes Kenyan Mobile Station International Subscriber Directory Number (MSISDN) inputs (`07xx`, `01xx`, `+254`, and `254`) into canonical 12-digit E.164 format (`2547XXXXXXXX` / `2541XXXXXXXX`).
 - **Unified Webhook Ingestion**: `webhook.Receiver` implements `http.Handler` for `net/http`, Gin, Chi, and Echo with bounded body reads, signature/IP verification primitives, and normalized `paykit.Event` dispatch.
-- **Resilient HTTP Transport and PII Scrubbing**: Built-in `paykit.HTTPClient` with configurable timeouts and safe retry policies alongside automated PII and credential scrubbing helpers.
+- **Resilient HTTP Transport and PII Scrubbing**: Built-in `paykit.HTTPClient` with configurable timeouts and safe retry policies alongside automated Personally Identifiable Information (PII) and credential scrubbing helpers.
 - **Deterministic Local Testing**: Zero-credential `bogus` gateway simulates success, PIN timeouts, user cancellations, and insufficient-funds failures deterministically via request amount suffixes.
 
 ---
@@ -176,7 +176,10 @@ import (
 	"github.com/Flying-Tea-Squad/paykit-go/webhook"
 )
 
-func registerWebhooks(mux *http.ServeMux, handlers map[string]paykit.WebhookHandler) {
+func main() {
+	mux := http.NewServeMux()
+	handlers := map[string]paykit.WebhookHandler{}
+
 	receiver := webhook.NewReceiver(
 		handlers,
 		func(ctx context.Context, evt *paykit.Event) error {
@@ -189,6 +192,7 @@ func registerWebhooks(mux *http.ServeMux, handlers map[string]paykit.WebhookHand
 	)
 
 	mux.Handle("/webhooks/", receiver)
+	log.Fatal(http.ListenAndServe(":8080", mux))
 }
 ```
 

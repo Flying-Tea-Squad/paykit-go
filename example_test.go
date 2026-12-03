@@ -2,13 +2,43 @@ package paykit_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 
 	paykit "github.com/Flying-Tea-Squad/paykit-go"
 	"github.com/Flying-Tea-Squad/paykit-go/bogus"
 )
 
-// ExampleNewKES demonstrates creating and inspecting monetary values in Kenyan shillings.
+func Example() {
+	phone, err := paykit.FormatKenyanPhone("0712 345 678")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var gw paykit.Gateway = bogus.New()
+	resp, err := gw.Charge(context.Background(), &paykit.ChargeRequest{
+		Amount:    paykit.NewKES(100.00),
+		Phone:     phone,
+		Reference: "INV-1001",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !resp.Success {
+		log.Fatalf("charge rejected: %s", resp.Message)
+	}
+
+	fmt.Println(resp.Status, resp.TransactionID)
+	// Output:
+	// success bogus_chg_INV-1001
+}
+
+// ExampleNewKES demonstrates creating and formatting Kenyan shilling amounts.
 func ExampleNewKES() {
 	money := paykit.NewKES(150.50)
 
@@ -22,11 +52,40 @@ func ExampleNewKES() {
 	// Display string: KES 150.50
 }
 
-// ExampleFormatKenyanPhone demonstrates standardizing Kenyan mobile numbers into E.164 format.
+// ExampleNewMoney demonstrates creating monetary values directly from minor units.
+func ExampleNewMoney() {
+	m := paykit.NewMoney(2500, "usd")
+	fmt.Println(m.String(), m.Amount())
+
+	// Output:
+	// USD 25.00 2500
+}
+
+// ExampleMoney_Add demonstrates currency-safe monetary arithmetic.
+func ExampleMoney_Add() {
+	a := paykit.NewKES(100.50)
+	b := paykit.NewKES(49.50)
+
+	fmt.Println(a.Add(b).String())
+
+	// Output:
+	// KES 150.00
+}
+
+// ExampleFormatKenyanPhone demonstrates normalizing Kenyan mobile numbers to E.164 format.
 func ExampleFormatKenyanPhone() {
-	p1, _ := paykit.FormatKenyanPhone("0712345678")
-	p2, _ := paykit.FormatKenyanPhone("+254712345678")
-	p3, _ := paykit.FormatKenyanPhone("0700-000-001")
+	p1, err := paykit.FormatKenyanPhone("0712345678")
+	if err != nil {
+		log.Fatal(err)
+	}
+	p2, err := paykit.FormatKenyanPhone("+254712345678")
+	if err != nil {
+		log.Fatal(err)
+	}
+	p3, err := paykit.FormatKenyanPhone("0700-000-001")
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	fmt.Println("Local format:", p1)
 	fmt.Println("International format:", p2)
@@ -38,17 +97,11 @@ func ExampleFormatKenyanPhone() {
 	// Delimited format: 254700000001
 }
 
-// ExampleMapGatewayErrorCode demonstrates mapping provider-specific error codes
-// to standardized PayKit error constants.
+// ExampleMapGatewayErrorCode demonstrates normalizing provider-specific error codes.
 func ExampleMapGatewayErrorCode() {
-	// Map known M-Pesa error codes
 	errUserCancel := paykit.MapGatewayErrorCode("mpesa", "1032")
 	errPinTimeout := paykit.MapGatewayErrorCode("mpesa", "1037")
-
-	// Map generic/fallback error codes
 	errInsufficient := paykit.MapGatewayErrorCode("unknown_provider", "INSUFFICIENT_FUNDS")
-
-	// Unmapped error codes fall back to generic processing_error
 	errUnknown := paykit.MapGatewayErrorCode("mpesa", "999999")
 
 	fmt.Println("M-Pesa 1032:", errUserCancel)
@@ -63,22 +116,16 @@ func ExampleMapGatewayErrorCode() {
 	// Unknown code: processing_error
 }
 
-// ExampleGateway demonstrates payment collection and capability discovery
-// using the bogus test gateway double.
+// ExampleGateway demonstrates initiating a charge and checking its status.
 func ExampleGateway() {
 	ctx := context.Background()
-
-	// Instantiate the test double gateway
 	var gw paykit.Gateway = bogus.New()
 
-	// Normalize phone number
 	phone, err := paykit.FormatKenyanPhone("0712345678")
 	if err != nil {
-		fmt.Printf("Phone formatting failed: %v\n", err)
-		return
+		log.Fatal(err)
 	}
 
-	// Initiate a customer payment charge (KES 100.00 -> cents ending in 00 yields StatusSuccess)
 	chargeResp, err := gw.Charge(ctx, &paykit.ChargeRequest{
 		Amount:      paykit.NewKES(100.00),
 		Phone:       phone,
@@ -86,32 +133,124 @@ func ExampleGateway() {
 		Reference:   "ORD-104",
 	})
 	if err != nil {
-		fmt.Printf("Charge transport error: %v\n", err)
-		return
+		log.Fatal(err)
+	}
+	if !chargeResp.Success {
+		log.Fatalf("charge rejected: %s", chargeResp.Message)
 	}
 
-	fmt.Println("Gateway Name:", gw.Name())
-	fmt.Println("Charge Accepted:", chargeResp.Success)
-	fmt.Println("Charge Status:", chargeResp.Status)
-
-	// Discover optional capability: Disburser
-	if disburser, ok := gw.(paykit.Disburser); ok {
-		disbResp, err := disburser.Disburse(ctx, &paykit.DisbursementRequest{
-			Amount:      paykit.NewKES(50.00),
-			Phone:       phone,
-			Description: "Payout #104",
-			Reference:   "DISB-104",
-		})
-		if err == nil {
-			fmt.Println("Disbursement Accepted:", disbResp.Success)
-			fmt.Println("Disbursement Status:", disbResp.Status)
-		}
+	statusResp, err := gw.QueryStatus(ctx, &paykit.StatusRequest{
+		TransactionID: chargeResp.TransactionID,
+	})
+	if err != nil {
+		log.Fatal(err)
 	}
+
+	fmt.Println("Gateway:", gw.Name())
+	fmt.Println("Charge Status:", chargeResp.Status, "Terminal:", chargeResp.Status.IsTerminal())
+	fmt.Println("Query Status:", statusResp.Status)
 
 	// Output:
-	// Gateway Name: bogus
-	// Charge Accepted: true
-	// Charge Status: success
-	// Disbursement Accepted: true
-	// Disbursement Status: success
+	// Gateway: bogus
+	// Charge Status: success Terminal: true
+	// Query Status: success
+}
+
+// ExampleDisburser demonstrates runtime capability discovery and outbound payouts.
+func ExampleDisburser() {
+	ctx := context.Background()
+	var gw paykit.Gateway = bogus.New()
+
+	disburser, ok := gw.(paykit.Disburser)
+	if !ok {
+		log.Fatal("gateway does not support disbursements")
+	}
+
+	resp, err := disburser.Disburse(ctx, &paykit.DisbursementRequest{
+		Amount:      paykit.NewKES(50.00),
+		Phone:       "254712345678",
+		Description: "Vendor payout",
+		Reference:   "DISB-104",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !resp.Success {
+		log.Fatalf("disbursement rejected: %s", resp.Message)
+	}
+
+	fmt.Println("Disbursement:", resp.Status, resp.TransactionID)
+
+	// Output:
+	// Disbursement: success bogus_disb_DISB-104
+}
+
+type exampleWebhookAndBalanceGateway struct {
+	paykit.Gateway
+}
+
+func (exampleWebhookAndBalanceGateway) ParseAndVerify(r *http.Request) (*paykit.Event, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &paykit.Event{
+		Provider:      "example",
+		Type:          paykit.EventChargeCompleted,
+		TransactionID: "TXN-104",
+		Status:        paykit.StatusSuccess,
+		Raw:           json.RawMessage(body),
+	}, nil
+}
+
+func (exampleWebhookAndBalanceGateway) CheckBalance(ctx context.Context, req *paykit.BalanceRequest) (*paykit.BalanceResponse, error) {
+	return &paykit.BalanceResponse{
+		Success:          true,
+		AvailableBalance: paykit.NewKES(5000.00),
+		LedgerBalance:    paykit.NewKES(5000.00),
+	}, nil
+}
+
+// ExampleWebhookHandler demonstrates discovering and invoking WebhookHandler.
+func ExampleWebhookHandler() {
+	var gw paykit.Gateway = exampleWebhookAndBalanceGateway{Gateway: bogus.New()}
+
+	wh, ok := gw.(paykit.WebhookHandler)
+	if !ok {
+		log.Fatal("gateway does not support webhooks")
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/example", strings.NewReader(`{"id":"TXN-104"}`))
+	evt, err := wh.ParseAndVerify(req)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(evt.Provider, evt.Type, evt.TransactionID, evt.Status)
+
+	// Output:
+	// example charge.completed TXN-104 success
+}
+
+// ExampleBalanceChecker demonstrates discovering and invoking BalanceChecker.
+func ExampleBalanceChecker() {
+	var gw paykit.Gateway = exampleWebhookAndBalanceGateway{Gateway: bogus.New()}
+
+	bc, ok := gw.(paykit.BalanceChecker)
+	if !ok {
+		log.Fatal("gateway does not support balance checks")
+	}
+
+	resp, err := bc.CheckBalance(context.Background(), &paykit.BalanceRequest{Currency: "KES"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !resp.Success {
+		log.Fatalf("balance check failed: %s", resp.Message)
+	}
+
+	fmt.Println("Available:", resp.AvailableBalance)
+
+	// Output:
+	// Available: KES 5000.00
 }

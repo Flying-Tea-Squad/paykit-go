@@ -1,136 +1,80 @@
 // Package paykit provides a unified, capability-based Go SDK for integrating
 // African payment providers such as M-Pesa, Airtel Money, and Pesapal.
 //
-// PayKit is designed around small, focused capability interfaces, strong monetary
-// type safety using minor units, explicit error handling semantics, and deterministic
-// testing support.
-//
 // # Capability-Based Architecture
 //
-// Rather than forcing all payment gateways into a monolithic interface where many
-// operations might fail with unsupported feature errors, PayKit defines granular,
-// composable capability interfaces:
+// Payment providers vary in what operations they support. Rather than forcing every
+// adapter into one large interface, PayKit separates responsibilities into small
+// capability interfaces:
 //
-//   - [Gateway]: Primary payment collection interface implemented by all provider adapters.
-//     Provides customer payment collection ([Gateway.Charge]), transaction status queries
-//     ([Gateway.QueryStatus]), and reversals ([Gateway.Refund]).
-//   - [Disburser]: Implemented by providers supporting outbound payouts and B2C mobile transfers
-//     ([Disburser.Disburse]).
-//   - [WebhookHandler]: Implemented by providers capable of parsing and cryptographically
-//     verifying inbound asynchronous notifications ([WebhookHandler.ParseAndVerify]).
-//   - [BalanceChecker]: Implemented by providers supporting merchant ledger and available
-//     balance queries ([BalanceChecker.CheckBalance]).
+//   - [Gateway]: Required by every provider adapter. Covers payment collection
+//     ([Gateway.Charge]), status queries ([Gateway.QueryStatus]), and reversals
+//     ([Gateway.Refund]).
+//   - [Disburser]: Optional capability for outbound Business-to-Customer (B2C)
+//     payouts ([Disburser.Disburse]).
+//   - [WebhookHandler]: Optional capability for verifying and parsing incoming
+//     provider callbacks ([WebhookHandler.ParseAndVerify]).
+//   - [BalanceChecker]: Optional capability for querying merchant account balances
+//     ([BalanceChecker.CheckBalance]).
 //
-// Callers discover optional capabilities at runtime using standard Go type assertions
-// (assuming a provider such as [github.com/Flying-Tea-Squad/paykit-go/bogus] has been
-// registered via blank import or [Register]):
+// Application code programs against [Gateway] and checks for optional capabilities
+// with standard Go type assertions (for example, d, ok := gw.(paykit.Disburser)).
+// Contributors adding a new provider implement [Gateway] plus whichever optional
+// capability interfaces the provider supports.
 //
-//	gw, err := paykit.Get("bogus")
-//	if err != nil {
-//	    log.Fatalf("failed to get gateway: %v", err)
-//	}
+// # Payment Lifecycle
 //
-//	if disburser, ok := gw.(paykit.Disburser); ok {
-//	    resp, err := disburser.Disburse(ctx, disburseReq)
-//	    if err != nil {
-//	        log.Printf("disbursement error: %v", err)
-//	    }
-//	    _ = resp
-//	}
+// Most African mobile money rails (such as M-Pesa SIM Toolkit (STK) Push and
+// Airtel Unstructured Supplementary Service Data (USSD) Push) settle
+// asynchronously:
 //
-// # Monetary Representation
+//   - Calling [Gateway.Charge] sends the prompt to the customer's phone and
+//     returns a non-terminal [TransactionStatus] ([StatusPendingAction] or
+//     [StatusProcessing]). A nil error and Success == true mean the provider
+//     accepted the prompt, not that funds have settled.
+//   - Final settlement arrives later through a webhook handled by the
+//     [github.com/Flying-Tea-Squad/paykit-go/webhook] package or by polling
+//     [Gateway.QueryStatus].
+//   - Use [TransactionStatus.IsTerminal] to check whether a transaction has
+//     reached a final state ([StatusSuccess], [StatusFailed],
+//     [StatusCancelled], or [StatusTimeout]).
 //
-// All monetary values in PayKit are represented by the immutable [Money] value type
-// in integer minor units (cents) alongside an ISO-4217 currency code (e.g., "KES", "USD").
-// Using minor units eliminates floating-point rounding errors in financial transactions
-// and ledger accounting:
+// # Error Semantics
 //
-//	// Create KES 100.50 (stored as 10050 minor units / cents)
-//	m1 := paykit.NewKES(100.50)
+// PayKit separates transport or validation failures from provider rejections:
 //
-//	// Create USD 25.00 from explicit minor units
-//	m2 := paykit.NewMoney(2500, "USD")
+//   - Transport or validation error (err != nil): The request could not be
+//     completed (network timeout, context cancellation, non-2xx HTTP status, or
+//     invalid local input). The response pointer may be nil.
+//   - Provider rejection (err == nil && !resp.Success): The provider received the
+//     request and rejected it (for example, insufficient funds or a cancelled
+//     prompt). Inspect the response's Message and Status fields, and use
+//     [MapGatewayErrorCode] to normalize provider-specific error codes.
 //
-// [Money] provides arithmetic operations ([Money.Add], [Money.Sub], [Money.Mul], [Money.Cmp])
-// that enforce currency matching and panic on cross-currency operations, preventing currency
-// mismatch bugs.
+// # Money and Phone Numbers
 //
-// # Phone Number Normalization
+// [Money] stores amounts as integer minor units (cents) paired with an
+// International Organization for Standardization (ISO) 4217 currency code
+// (such as "KES" or "USD") to prevent floating-point rounding errors. Arithmetic
+// methods ([Money.Add], [Money.Sub], [Money.Cmp]) require matching currencies and
+// panic on a mismatch.
 //
-// African mobile money networks require standardized MSISDN formats. PayKit provides
-// [FormatKenyanPhone] to validate and normalize Kenyan mobile phone numbers across all
-// network operators (Safaricom, Airtel, Telkom) to the 12-digit E.164 format:
+// Mobile money APIs require standardized Mobile Station International Subscriber
+// Directory Number (MSISDN) values. [FormatKenyanPhone] validates and normalizes
+// Kenyan mobile numbers (07..., 01..., 254..., +254...) into the 12-digit E.164
+// format (such as "254712345678").
 //
-//	formatted, err := paykit.FormatKenyanPhone("0712345678")
-//	// formatted == "254712345678"
+// # Creating a Gateway
 //
-// Supported input formats include local formats with or without leading zeros ("07...", "7..."),
-// international formats ("254...", "+254..."), and formatted strings with spaces or hyphens.
+// Providers can be constructed directly from their own packages (such as
+// [github.com/Flying-Tea-Squad/paykit-go/mpesa.New] or
+// [github.com/Flying-Tea-Squad/paykit-go/bogus.New]) or resolved dynamically by
+// name through [Register] and [Get].
 //
-// # Dual-Mode Usage: Direct Constructors vs. Dynamic Registry
+// # Concurrency
 //
-// PayKit supports two integration workflows depending on application architecture:
-//
-// 1. Direct Provider Construction: Instantiate provider clients directly from their
-// respective packages (e.g., mpesa.New, airtel.New, bogus.New). This approach offers
-// full compile-time type safety and explicit configuration:
-//
-//	client, err := mpesa.New(mpesa.Config{
-//	    ConsumerKey:    "your-key",
-//	    ConsumerSecret: "your-secret",
-//	    Passkey:        "your-passkey",
-//	    ShortCode:      "174379",
-//	    Environment:    mpesa.EnvironmentSandbox,
-//	})
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-// 2. Dynamic Driver Registry: Register and resolve gateways dynamically by provider name using
-// [Register] and [Get], modeled after the standard library database/sql package.
-// Applications can register factories with [Register], or blank-import provider packages
-// that self-register in init() (currently [github.com/Flying-Tea-Squad/paykit-go/bogus]):
-//
-//	import (
-//	    "github.com/Flying-Tea-Squad/paykit-go"
-//	    _ "github.com/Flying-Tea-Squad/paykit-go/bogus"
-//	)
-//
-//	gw, err := paykit.Get("bogus")
-//
-// # Synchronous vs. Asynchronous Lifecycle Semantics
-//
-// Most African mobile money payment flows (such as M-Pesa STK Push / USSD Push) are
-// asynchronous by nature. Calling [Gateway.Charge] initiates the customer prompt:
-//
-//   - An initial successful charge call returns a [ChargeResponse] with [TransactionStatus]
-//     set to [StatusPendingAction] or [StatusProcessing]. This confirms the push request
-//     was accepted by the telco gateway, NOT that funds were settled.
-//   - Final settlement is communicated asynchronously via provider callbacks (webhooks),
-//     delivering a terminal state: [StatusSuccess], [StatusFailed], [StatusCancelled],
-//     or [StatusTimeout].
-//   - Callers should use the [github.com/Flying-Tea-Squad/paykit-go/webhook] package to process callbacks, and use
-//     [TransactionStatus.IsTerminal] to verify whether a transaction has reached its final state.
-//
-// # Error Semantics: Transport Errors vs. Provider Rejections
-//
-// PayKit strictly differentiates between execution/transport failures and provider-level
-// business rejections:
-//
-//   - Go error (err != nil): Indicates transport or infrastructure failure—such as
-//     network timeouts, DNS errors, context cancellations, or invalid parameters.
-//     The response struct may be nil.
-//   - Provider Rejection (err == nil && !resp.Success): Indicates the HTTP exchange succeeded,
-//     but the payment provider rejected the operation (e.g., insufficient merchant balance,
-//     invalid shortcode, duplicate request). The response struct is populated with
-//     human-readable details in [ChargeResponse.Message], normalized status, and
-//     provider-specific details in [ChargeResponse.Metadata] or [ChargeResponse.Raw].
-//   - Provider error codes can be normalized to standardized PayKit error constants
-//     using [MapGatewayErrorCode].
-//
-// # Concurrency Safety
-//
-// All PayKit capability interface implementations ([Gateway], [Disburser], [WebhookHandler],
-// [BalanceChecker]), as well as the [github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver] and [Money] value objects, are safe
-// for concurrent use across multiple goroutines.
+// All [Gateway], [Disburser], [WebhookHandler], and [BalanceChecker]
+// implementations, as well as [Money] values and
+// [github.com/Flying-Tea-Squad/paykit-go/webhook.Receiver], are safe for
+// concurrent use by multiple goroutines.
 package paykit

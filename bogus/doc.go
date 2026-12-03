@@ -1,41 +1,30 @@
-// Package bogus provides a zero-dependency, in-memory test double implementing
-// [paykit.Gateway] and [paykit.Disburser] for deterministic automated testing.
+// Package bogus provides an in-memory test double implementing [paykit.Gateway]
+// and [paykit.Disburser] for deterministic local development and automated tests
+// without external credentials or network calls.
 //
-// # Deterministic Amount Suffix Routing
+// # Deterministic Simulation Rules
 //
-// Rather than relying on external sandbox networks or complex mock servers,
-// [Client] simulates various payment scenarios deterministically based on the last two digits
-// (cents / minor units) of the requested amount:
+// [Client.Charge] and [Client.Disburse] determine the outcome from the last two
+// digits (cents) of the request amount:
 //
-//   - Cents ending in 00 ([SuffixSuccess]): simulates successful settlement ([paykit.StatusSuccess]).
-//   - Cents ending in 02 ([SuffixPinTimeout]): simulates customer PIN entry timeout ([paykit.StatusTimeout]).
-//   - Cents ending in 05 ([SuffixUserCancelled]): simulates customer prompt cancellation ([paykit.StatusCancelled]).
-//   - Cents ending in 50 ([SuffixInsufficientFunds]): simulates insufficient account funds during disbursement ([paykit.StatusFailed]).
+//   - 00 ([SuffixSuccess]): returns [paykit.StatusSuccess] (Success: true).
+//   - 02 ([SuffixPinTimeout]): simulates customer Personal Identification Number
+//     (PIN) timeout in Charge, returning [paykit.StatusTimeout] (Success: false).
+//   - 05 ([SuffixUserCancelled]): simulates customer cancellation in Charge,
+//     returning [paykit.StatusCancelled] (Success: false).
+//   - 50 ([SuffixInsufficientFunds]): simulates insufficient balance in
+//     Disburse, returning [paykit.StatusFailed] (Success: false).
+//   - Any other suffix: returns [paykit.StatusProcessing] (Success: true).
 //
-// Any other amount suffix defaults to [paykit.StatusProcessing].
+// [Client.QueryStatus] and [Client.Refund] determine the outcome from
+// TransactionID: any ID starting with "fail" returns [paykit.StatusFailed]
+// (Success: false), and any other non-empty ID returns [paykit.StatusSuccess]
+// (Success: true).
 //
-// # Usage in Tests
+// # Registry and Concurrency
 //
-// [Client] can be instantiated directly via [New] or fetched from the global registry
-// using [paykit.Get]("bogus"):
-//
-//	client := bogus.New()
-//
-//	// Simulates a successful charge of KES 100.00 (suffix 00 -> StatusSuccess)
-//	resp, err := client.Charge(ctx, &paykit.ChargeRequest{
-//	    Amount: paykit.NewKES(100.00),
-//	    Phone:  "254712345678",
-//	})
-//	// resp.Status == paykit.StatusSuccess
-//
-//	// Simulates a customer PIN timeout using KES 100.02 (suffix 02 -> StatusTimeout)
-//	timeoutResp, err := client.Charge(ctx, &paykit.ChargeRequest{
-//	    Amount: paykit.NewKES(100.02),
-//	    Phone:  "254712345678",
-//	})
-//	// timeoutResp.Status == paykit.StatusTimeout
-//
-// # Concurrency
-//
-// [Client] is stateless and safe for concurrent use across multiple goroutines.
+// Importing bogus automatically registers the "bogus" factory with
+// [paykit.Register] so it can be resolved via [paykit.Get]("bogus"), or
+// constructed directly with [New]. [Client] is stateless and safe for
+// concurrent use by multiple goroutines.
 package bogus
