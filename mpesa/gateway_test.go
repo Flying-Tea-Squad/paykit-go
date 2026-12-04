@@ -427,6 +427,22 @@ func TestGateway_QueryStatus(t *testing.T) {
 			wantSucc:      false,
 			wantErrorCode: paykit.ErrInsufficientFunds,
 		},
+		{
+			name:          "query error with omitted result code",
+			responseCode:  "1",
+			resultCode:    "",
+			wantStatus:    paykit.StatusFailed,
+			wantSucc:      false,
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:          "query error with in-flight result code",
+			responseCode:  "1",
+			resultCode:    "1001",
+			wantStatus:    paykit.StatusPendingAction,
+			wantSucc:      false,
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
 	}
 
 	for _, tt := range tests {
