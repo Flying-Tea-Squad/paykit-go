@@ -27,6 +27,11 @@ type ChargeResponse struct {
 	// For newly initiated mobile push payments, this is typically [StatusPendingAction] or [StatusProcessing].
 	Status TransactionStatus `json:"status,omitempty"`
 
+	// ErrorCode holds the standardized PayKit error code when the charge request
+	// fails or is rejected (e.g. [ErrInsufficientFunds], [ErrProcessingError]).
+	// Empty when Success is true.
+	ErrorCode string `json:"error_code,omitempty"`
+
 	// Raw holds the original raw provider payload for auditing and troubleshooting.
 	Raw json.RawMessage `json:"raw,omitempty"`
 
@@ -51,6 +56,10 @@ type DisbursementResponse struct {
 	// Status indicates the current transaction status.
 	Status TransactionStatus `json:"status,omitempty"`
 
+	// ErrorCode holds the standardized PayKit error code when the disbursement
+	// request fails or is rejected. Empty when Success is true.
+	ErrorCode string `json:"error_code,omitempty"`
+
 	// Raw contains the unparsed provider response.
 	Raw json.RawMessage `json:"raw,omitempty"`
 
@@ -72,6 +81,11 @@ type StatusResponse struct {
 	// Status is the normalized transaction state. Use [TransactionStatus.IsTerminal]
 	// to determine if the transaction has reached a final state.
 	Status TransactionStatus `json:"status,omitempty"`
+
+	// ErrorCode holds the standardized PayKit error code when the queried
+	// transaction is in a failed, cancelled, or timed-out state, or when the
+	// status query itself fails. Empty on success and non-terminal pending states.
+	ErrorCode string `json:"error_code,omitempty"`
 
 	// Amount is the actual settled amount (may differ from requested).
 	Amount Money `json:"amount,omitempty"`
@@ -99,6 +113,10 @@ type RefundResponse struct {
 
 	// Status reflects the refund status.
 	Status TransactionStatus `json:"status,omitempty"`
+
+	// ErrorCode holds the standardized PayKit error code when the refund or
+	// reversal request fails or is rejected. Empty when Success is true.
+	ErrorCode string `json:"error_code,omitempty"`
 
 	// Raw contains the provider's raw refund payload.
 	Raw json.RawMessage `json:"raw,omitempty"`
