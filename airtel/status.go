@@ -102,9 +102,12 @@ func (c *Client) queryTransactionStatus(
 		return nil, nil, fmt.Errorf("airtel: unexpected status code %d from status query", resp.StatusCode)
 	}
 
-	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxStatusResponseBytes))
+	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxStatusResponseBytes+1))
 	if err != nil {
 		return nil, nil, fmt.Errorf("airtel: failed to read status response: %w", err)
+	}
+	if len(rawBytes) > maxStatusResponseBytes {
+		return nil, nil, fmt.Errorf("airtel: status response exceeds maximum size of %d bytes", maxStatusResponseBytes)
 	}
 
 	var statusResp TransactionStatusResponse
