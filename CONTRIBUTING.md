@@ -352,13 +352,13 @@ When implementing a new payment provider:
 
 ## Reporting Issues
 
-When reporting an issue, please include:
+Please use the [GitHub issue templates](.github/ISSUE_TEMPLATE/) (Bug Report, Feature Proposal / RFC, Implementation Spec, or Documentation) when opening an issue—each form guides you through the specific details needed for triage. For general usage questions or open-ended discussions, use [GitHub Discussions](https://github.com/Flying-Tea-Squad/paykit-go/discussions).
 
-- A clear description of the problem.
-- Minimal reproducible example or steps to reproduce.
-- Expected behavior vs. actual behavior.
-- Go version (`go version`) and operating system.
-- Provider and endpoint involved (if applicable).
+Before submitting an issue:
+
+- Search existing issues and discussions to avoid duplicates.
+- Redact all API keys, secrets, passkeys, certificates, and Personally Identifiable Information (PII) such as phone numbers (`MSISDN`) from logs or payloads.
+- **Security vulnerabilities:** Never report suspected vulnerabilities in public issues. Follow [SECURITY.md](SECURITY.md) to report them privately via GitHub Security Advisories.
 
 ---
 

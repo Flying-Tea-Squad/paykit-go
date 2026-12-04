@@ -1,5 +1,6 @@
 name: Implementation Spec
 description: Detailed engineering specification for an approved feature, fix, or milestone task
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:

@@ -1,11 +1,11 @@
-name: Feature Proposal
-description: Suggest a new feature, provider integration, or API improvement
+name: Feature Proposal / RFC
+description: Suggest a new feature, provider integration, API improvement, or start an RFC
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Have an idea for a new capability, payment provider integration, or developer experience improvement in **paykit-go**? Share your proposal below for discussion.
+        Have an idea for a new capability, payment provider integration, architectural RFC, or developer experience improvement in **paykit-go**? Share your proposal below for discussion. Early-stage ideas are welcome—feel free to leave optional sections blank if you are still exploring options.
 
   - type: dropdown
     id: area
@@ -19,6 +19,7 @@ body:
         - Webhooks & Transport
         - Testing / Bogus Gateway
         - Documentation & DX
+        - Architecture / RFC
         - Other
     validations:
       required: true
@@ -34,10 +35,10 @@ body:
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed Solution
-      description: Describe the proposed API, behavior, or architecture (including Go interface/type sketches if applicable).
+      label: Proposed Solution / Initial Ideas (Optional)
+      description: Describe the proposed API, behavior, or architecture (including Go interface/type sketches or open questions if this is an early RFC).
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: alternatives
