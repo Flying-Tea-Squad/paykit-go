@@ -455,17 +455,17 @@ func TestGatewayQueryStatusEdgeCasesAndGuards(t *testing.T) {
 		}{
 			{
 				name:   "empty baseURL",
-				client: NewClient("   ", httpClient, validToken, "KE", "KES"),
+				client: &Client{baseURL: "   ", httpClient: httpClient, tokenManager: validToken, country: "KE", currency: "KES"},
 				want:   "base URL is required",
 			},
 			{
 				name:   "nil tokenManager",
-				client: NewClient("https://example.com", httpClient, nil, "KE", "KES"),
+				client: &Client{baseURL: "https://example.com", httpClient: httpClient, tokenManager: nil, country: "KE", currency: "KES"},
 				want:   "token manager is required",
 			},
 			{
 				name:   "nil httpClient",
-				client: NewClient("https://example.com", nil, validToken, "KE", "KES"),
+				client: &Client{baseURL: "https://example.com", httpClient: nil, tokenManager: validToken, country: "KE", currency: "KES"},
 				want:   "HTTP client is required",
 			},
 		}
