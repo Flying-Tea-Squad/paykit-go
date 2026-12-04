@@ -21,6 +21,9 @@ func (c *Client) QueryTransactionStatus(
 	ctx context.Context,
 	req TransactionStatusRequest,
 ) (*TransactionStatusResponse, error) {
+	if c == nil {
+		return nil, errors.New("airtel: client is required")
+	}
 	resp, _, err := c.queryTransactionStatus(ctx, req.TransactionID, c.country, c.currency)
 	return resp, err
 }
@@ -31,6 +34,9 @@ func (c *Client) queryTransactionStatus(
 	country string,
 	currency string,
 ) (*TransactionStatusResponse, []byte, error) {
+	if c == nil {
+		return nil, nil, errors.New("airtel: client is required")
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -123,6 +129,9 @@ func (c *Client) queryTransactionStatus(
 //   - "TF"  -> paykit.StatusFailed (Transaction Failed)
 //   - "TA" or unrecognized -> paykit.StatusUnknown (safe non-terminal default)
 func (g *Gateway) QueryStatus(ctx context.Context, req *paykit.StatusRequest) (*paykit.StatusResponse, error) {
+	if g == nil || g.client == nil {
+		return nil, errors.New("airtel: gateway is not initialized")
+	}
 	if req == nil {
 		return nil, errors.New("airtel: status request cannot be nil")
 	}
