@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,7 +36,9 @@ func NewMpesaClient(
 	tokenManager AccessTokenProvider,
 ) *Client {
 	if httpClient == nil {
-		httpClient = paykit.NewHTTPClient(paykit.HTTPClientConfig{})
+		httpClient = paykit.NewHTTPClient(paykit.HTTPClientConfig{
+			IdempotencyPolicy: paykit.IdempotencyPolicyOptional,
+		})
 	}
 
 	return &Client{
@@ -48,22 +51,49 @@ func NewMpesaClient(
 
 // STKPush sends an STK Push payment request to the M-Pesa API.
 func (c *Client) STKPush(ctx context.Context, req STKPushRequest) (*STKPushResponse, error) {
-	req.Timestamp = generateTimestamp()
-	req.Password = generatePassword(
-		req.BusinessShortCode,
-		c.passkey,
-		req.Timestamp,
-	)
+	if strings.TrimSpace(req.BusinessShortCode) == "" {
+		return nil, errors.New("mpesa: business short code is required")
+	}
+	if req.Amount <= 0 {
+		return nil, errors.New("mpesa: amount must be greater than zero")
+	}
+	if strings.TrimSpace(req.PartyA) == "" {
+		return nil, errors.New("mpesa: party A is required")
+	}
+	if strings.TrimSpace(req.PartyB) == "" {
+		return nil, errors.New("mpesa: party B is required")
+	}
+	if strings.TrimSpace(req.PhoneNumber) == "" {
+		return nil, errors.New("mpesa: phone number is required")
+	}
+	if strings.TrimSpace(req.CallBackURL) == "" {
+		return nil, errors.New("mpesa: callback URL is required")
+	}
+
+	if req.Timestamp == "" {
+		req.Timestamp = generateTimestamp()
+	}
+	if req.Password == "" {
+		if c.passkey == "" {
+			return nil, errors.New("mpesa: passkey is required to generate STK push password")
+		}
+		req.Password = generatePassword(
+			req.BusinessShortCode,
+			c.passkey,
+			req.Timestamp,
+		)
+	}
 
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
 
+	endpoint := strings.TrimRight(c.baseURL, "/") + "/mpesa/stkpush/v1/processrequest"
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		c.baseURL+"/mpesa/stkpush/v1/processrequest",
+		endpoint,
 		bytes.NewReader(body),
 	)
 

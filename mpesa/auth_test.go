@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -312,5 +313,75 @@ func TestNewTokenManager_NilClient(t *testing.T) {
 	tm := NewTokenManager(nil, "key", "secret", "http://localhost")
 	if tm.client == nil {
 		t.Error("expected default HTTP client when nil is passed, got nil")
+	}
+}
+
+func TestGetAccessToken_ShortTTLCaching(t *testing.T) {
+	var requestCount int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&requestCount, 1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"access_token": "short_ttl_token", "expires_in": "10"}`))
+	}))
+	defer server.Close()
+
+	// Default expiryBuffer is 60s, which exceeds expires_in=10s; clamping should still cache.
+	tm := NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL)
+
+	tok1, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("first call error: %v", err)
+	}
+	tok2, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("second call error: %v", err)
+	}
+
+	if tok1 != "short_ttl_token" || tok2 != "short_ttl_token" {
+		t.Errorf("unexpected tokens: %q, %q", tok1, tok2)
+	}
+	if atomic.LoadInt32(&requestCount) != 1 {
+		t.Errorf("expected 1 HTTP request due to short-TTL caching, got %d", requestCount)
+	}
+}
+
+func TestGetAccessToken_TrailingSlashBaseURL(t *testing.T) {
+	var requestURI string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestURI = r.RequestURI
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"access_token": "slash_token", "expires_in": "3599"}`))
+	}))
+	defer server.Close()
+
+	tm := NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL+"///")
+	tok, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tok != "slash_token" {
+		t.Errorf("expected slash_token, got %q", tok)
+	}
+
+	wantURI := "/oauth/v1/generate?grant_type=client_credentials"
+	if requestURI != wantURI {
+		t.Errorf("expected request URI %q, got %q", wantURI, requestURI)
+	}
+}
+
+func TestGetAccessToken_ResponseSizeLimit(t *testing.T) {
+	oversized := `{"access_token":"` + strings.Repeat("a", 70*1024) + `","expires_in":"3600"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(oversized))
+	}))
+	defer server.Close()
+
+	tm := NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL)
+	if _, err := tm.GetAccessToken(context.Background()); err == nil {
+		t.Fatal("expected error for oversized OAuth response truncated at 64 KiB, got nil")
 	}
 }

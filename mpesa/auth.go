@@ -57,6 +57,7 @@ type TokenManager struct {
 	baseURL        string
 	accessToken    string
 	expiry         time.Time
+	tokenTTL       time.Duration
 	expiryBuffer   time.Duration
 }
 
@@ -79,14 +80,23 @@ func (tm *TokenManager) GetAccessToken(ctx context.Context) (string, error) {
 	return tm.getAccessToken(ctx)
 }
 
+// effectiveExpiryBuffer returns the refresh buffer clamped for short-lived tokens.
+// Must be called with tm.mu held.
+func (tm *TokenManager) effectiveExpiryBuffer() time.Duration {
+	buffer := tm.expiryBuffer
+	if tm.tokenTTL > 0 && tm.tokenTTL <= buffer {
+		return tm.tokenTTL / 2
+	}
+	return buffer
+}
+
 // getAccessToken returns a valid M-Pesa access token using consumer key/secret.
 func (tm *TokenManager) getAccessToken(ctx context.Context) (string, error) {
 	now := time.Now()
-	buffer := tm.expiryBuffer
 
 	// Check cache under read lock
 	tm.mu.RLock()
-	if tm.accessToken != "" && now.Add(buffer).Before(tm.expiry) {
+	if tm.accessToken != "" && now.Add(tm.effectiveExpiryBuffer()).Before(tm.expiry) {
 		token := tm.accessToken
 		tm.mu.RUnlock()
 		return token, nil
@@ -99,31 +109,32 @@ func (tm *TokenManager) getAccessToken(ctx context.Context) (string, error) {
 
 	// Double-check after acquiring write lock
 	now = time.Now()
-	if tm.accessToken != "" && now.Add(buffer).Before(tm.expiry) {
+	if tm.accessToken != "" && now.Add(tm.effectiveExpiryBuffer()).Before(tm.expiry) {
 		return tm.accessToken, nil
 	}
 
-	token, expiry, err := tm.fetchAccessToken(ctx)
+	token, expiry, ttl, err := tm.fetchAccessToken(ctx)
 	if err != nil {
 		return "", err
 	}
 
 	tm.accessToken = token
 	tm.expiry = expiry
+	tm.tokenTTL = ttl
 
 	return token, nil
 }
 
 // fetchAccessToken executes the HTTP request to Daraja OAuth endpoint to retrieve a fresh access token.
-func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time, error) {
+func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time, time.Duration, error) {
 	if tm.consumerKey == "" || tm.consumerSecret == "" {
-		return "", time.Time{}, errors.New("mpesa: consumer key and consumer secret are required")
+		return "", time.Time{}, 0, errors.New("mpesa: consumer key and consumer secret are required")
 	}
 
 	endpoint := strings.TrimRight(tm.baseURL, "/") + "/oauth/v1/generate?grant_type=client_credentials"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("mpesa: failed to create auth request: %w", err)
+		return "", time.Time{}, 0, fmt.Errorf("mpesa: failed to create auth request: %w", err)
 	}
 
 	auth := base64.StdEncoding.EncodeToString([]byte(tm.consumerKey + ":" + tm.consumerSecret))
@@ -132,28 +143,29 @@ func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time
 
 	resp, err := tm.client.Do(ctx, req)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("mpesa: oauth request failed: %w", err)
+		return "", time.Time{}, 0, fmt.Errorf("mpesa: oauth request failed: %w", err)
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
 
-	body, err := io.ReadAll(resp.Body)
+	const maxAuthResponseBytes = 64 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAuthResponseBytes))
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("mpesa: failed to read oauth response: %w", err)
+		return "", time.Time{}, 0, fmt.Errorf("mpesa: failed to read oauth response: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("mpesa: oauth failed with status %d: %s", resp.StatusCode, string(body))
+		return "", time.Time{}, 0, fmt.Errorf("mpesa: oauth failed with status %d: %s", resp.StatusCode, string(body))
 	}
 
 	var authResp AuthResponse
 	if err := json.Unmarshal(body, &authResp); err != nil {
-		return "", time.Time{}, fmt.Errorf("mpesa: failed to decode oauth response: %w", err)
+		return "", time.Time{}, 0, fmt.Errorf("mpesa: failed to decode oauth response: %w", err)
 	}
 
 	if authResp.AccessToken == "" {
-		return "", time.Time{}, errors.New("mpesa: empty access_token received from oauth endpoint")
+		return "", time.Time{}, 0, errors.New("mpesa: empty access_token received from oauth endpoint")
 	}
 
 	expiresInSec := 3599
@@ -163,6 +175,7 @@ func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time
 		}
 	}
 
-	expiry := time.Now().Add(time.Duration(expiresInSec) * time.Second)
-	return authResp.AccessToken, expiry, nil
+	ttl := time.Duration(expiresInSec) * time.Second
+	expiry := time.Now().Add(ttl)
+	return authResp.AccessToken, expiry, ttl, nil
 }
