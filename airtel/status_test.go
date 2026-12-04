@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	paykit "github.com/Flying-Tea-Squad/paykit-go"
@@ -414,4 +415,199 @@ func TestGatewayConstructorsAndName(t *testing.T) {
 	if directResp.Data.Transaction.Status != "TS" {
 		t.Errorf("status: got %q, want %q", directResp.Data.Transaction.Status, "TS")
 	}
+}
+
+func TestGatewayQueryStatusEdgeCasesAndGuards(t *testing.T) {
+	t.Run("nil gateway receiver", func(t *testing.T) {
+		var gw *Gateway
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{TransactionID: "txn-1"})
+		if err == nil || !strings.Contains(err.Error(), "not initialized") {
+			t.Fatalf("expected uninitialized gateway error, got %v", err)
+		}
+	})
+
+	t.Run("uninitialized gateway client", func(t *testing.T) {
+		gw := &Gateway{}
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{TransactionID: "txn-1"})
+		if err == nil || !strings.Contains(err.Error(), "not initialized") {
+			t.Fatalf("expected uninitialized gateway error, got %v", err)
+		}
+	})
+
+	t.Run("nil client receiver", func(t *testing.T) {
+		var c *Client
+		_, err := c.QueryTransactionStatus(context.Background(), TransactionStatusRequest{TransactionID: "txn-1"})
+		if err == nil || !strings.Contains(err.Error(), "client is required") {
+			t.Fatalf("expected nil client error, got %v", err)
+		}
+	})
+
+	t.Run("client field validation", func(t *testing.T) {
+		httpClient := paykit.NewHTTPClient(paykit.HTTPClientConfig{
+			IdempotencyPolicy: paykit.IdempotencyPolicyOptional,
+		})
+		validToken := &stubTokenProvider{token: "tok"}
+
+		cases := []struct {
+			name   string
+			client *Client
+			want   string
+		}{
+			{
+				name:   "empty baseURL",
+				client: NewClient("   ", httpClient, validToken, "KE", "KES"),
+				want:   "base URL is required",
+			},
+			{
+				name:   "nil tokenManager",
+				client: NewClient("https://example.com", httpClient, nil, "KE", "KES"),
+				want:   "token manager is required",
+			},
+			{
+				name:   "nil httpClient",
+				client: NewClient("https://example.com", nil, validToken, "KE", "KES"),
+				want:   "HTTP client is required",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := tc.client.QueryTransactionStatus(context.Background(), TransactionStatusRequest{
+					TransactionID: "txn-1",
+				})
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("expected error containing %q, got %v", tc.want, err)
+				}
+			})
+		}
+	})
+
+	t.Run("nil context falls back to background", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"status":{"code":"200","message":"ok","success":true},"data":{"transaction":{"id":"txn-nil-ctx","status":"TS"}}}`))
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+		//nolint:staticcheck // SA1012: intentionally testing nil context fallback
+		resp, err := gw.QueryStatus(nil, &paykit.StatusRequest{TransactionID: "txn-nil-ctx"})
+		if err != nil {
+			t.Fatalf("QueryStatus(nil, ...) unexpected error: %v", err)
+		}
+		if resp.Status != paykit.StatusSuccess {
+			t.Errorf("Status: got %q, want %q", resp.Status, paykit.StatusSuccess)
+		}
+	})
+
+	t.Run("TransactionID takes precedence over Reference", func(t *testing.T) {
+		var gotPath string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			_, _ = w.Write([]byte(`{"status":{"code":"200","message":"ok","success":true},"data":{"transaction":{"status":"TS"}}}`))
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+		resp, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{
+			TransactionID: "txn-primary",
+			Reference:     "ref-fallback",
+		})
+		if err != nil {
+			t.Fatalf("QueryStatus unexpected error: %v", err)
+		}
+		if gotPath != "/standard/v1/payments/txn-primary" {
+			t.Errorf("path: got %q, want %q", gotPath, "/standard/v1/payments/txn-primary")
+		}
+		if resp.TransactionID != "txn-primary" {
+			t.Errorf("TransactionID: got %q, want %q", resp.TransactionID, "txn-primary")
+		}
+	})
+
+	t.Run("PathEscape reserved characters in TransactionID", func(t *testing.T) {
+		var gotRequestURI string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotRequestURI = r.RequestURI
+			_, _ = w.Write([]byte(`{"status":{"code":"200","message":"ok","success":true},"data":{"transaction":{"status":"TS"}}}`))
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{
+			TransactionID: "txn 1/2?a=b",
+		})
+		if err != nil {
+			t.Fatalf("QueryStatus unexpected error: %v", err)
+		}
+		wantURI := "/standard/v1/payments/txn%201%2F2%3Fa=b"
+		if gotRequestURI != wantURI {
+			t.Errorf("RequestURI: got %q, want %q", gotRequestURI, wantURI)
+		}
+	})
+
+	t.Run("non-2xx response with empty body", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{TransactionID: "txn-502"})
+		if err == nil {
+			t.Fatal("expected error for 502 response, got nil")
+		}
+		want := "airtel: unexpected status code 502 from status query"
+		if err.Error() != want {
+			t.Errorf("error: got %q, want %q", err.Error(), want)
+		}
+	})
+
+	t.Run("oversized response body returns explicit error", func(t *testing.T) {
+		oversized := strings.Repeat("a", maxStatusResponseBytes+1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(oversized))
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{TransactionID: "txn-large"})
+		if err == nil || !strings.Contains(err.Error(), "exceeds maximum size") {
+			t.Fatalf("expected oversized response error, got %v", err)
+		}
+	})
+
+	t.Run("concurrent QueryStatus calls", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"status":{"code":"200","message":"ok","success":true},"data":{"transaction":{"id":"txn-race","status":"TS"}}}`))
+		}))
+		defer server.Close()
+
+		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
+
+		const workers = 16
+		var wg sync.WaitGroup
+		errs := make(chan error, workers)
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{
+					TransactionID: "txn-race",
+				})
+				if err != nil {
+					errs <- err
+					return
+				}
+				if resp.Status != paykit.StatusSuccess {
+					errs <- errors.New("unexpected status: " + string(resp.Status))
+				}
+			}()
+		}
+		wg.Wait()
+		close(errs)
+
+		for err := range errs {
+			t.Errorf("concurrent QueryStatus failed: %v", err)
+		}
+	})
 }
