@@ -292,8 +292,10 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 
 	success := stkResp.ResponseCode == "0"
 	status := paykit.StatusPendingAction
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", stkResp.ResponseCode)
 	}
 
 	message := stkResp.CustomerMessage
@@ -309,6 +311,7 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 		TransactionID:     stkResp.CheckoutRequestID,
 		CheckoutRequestID: stkResp.CheckoutRequestID,
 		Status:            status,
+		ErrorCode:         errorCode,
 		Raw:               rawJSON,
 		Metadata: map[string]any{
 			"merchantRequestID":   stkResp.MerchantRequestID,
@@ -324,6 +327,7 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 // Success indicates whether the status query call itself completed successfully (ResponseCode "0").
 // The response maps Daraja ResultCodes to normalized paykit.TransactionStatus values:
 //   - "0": StatusSuccess
+//   - "1001" / "4999": StatusPendingAction (transaction still in progress)
 //   - "1032": StatusCancelled (customer cancelled on phone)
 //   - "1037" / "1025" / "1019": StatusTimeout
 //   - Any other non-zero code: StatusFailed
@@ -360,12 +364,25 @@ func (g *Gateway) QueryStatus(ctx context.Context, req *paykit.StatusRequest) (*
 	switch queryResp.ResultCode {
 	case "0":
 		status = paykit.StatusSuccess
+	case "1001", "4999":
+		status = paykit.StatusPendingAction
 	case "1032":
 		status = paykit.StatusCancelled
 	case "1037", "1025", "1019":
 		status = paykit.StatusTimeout
 	default:
 		status = paykit.StatusFailed
+	}
+
+	var errorCode string
+	if status == paykit.StatusFailed || status == paykit.StatusCancelled || status == paykit.StatusTimeout {
+		code := queryResp.ResultCode
+		if code == "" || code == "0" {
+			code = queryResp.ResponseCode
+		}
+		errorCode = paykit.MapGatewayErrorCode("mpesa", code)
+	} else if queryResp.ResponseCode != "0" {
+		errorCode = paykit.MapGatewayErrorCode("mpesa", queryResp.ResponseCode)
 	}
 
 	msg := queryResp.ResultDesc
@@ -380,6 +397,7 @@ func (g *Gateway) QueryStatus(ctx context.Context, req *paykit.StatusRequest) (*
 		Message:       msg,
 		TransactionID: queryResp.CheckoutRequestID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"merchantRequestID":   queryResp.MerchantRequestID,
@@ -453,6 +471,9 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 	if req.Metadata != nil && req.Metadata["queue_timeout_url"] != "" {
 		timeoutURL = req.Metadata["queue_timeout_url"]
 	}
+	if err := validateCallbackURLs(resultURL, timeoutURL, "transaction reversal"); err != nil {
+		return nil, err
+	}
 
 	revReq := ReversalRequest{
 		IdempotencyKey:     req.IdempotencyKey,
@@ -473,8 +494,10 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 
 	success := revResp.ResponseCode == "0"
 	status := paykit.StatusProcessing
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", revResp.ResponseCode)
 	}
 
 	rawJSON, _ := json.Marshal(revResp)
@@ -485,6 +508,7 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 		RefundID:      revResp.ConversationID,
 		TransactionID: req.TransactionID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"conversationID":           revResp.ConversationID,
@@ -557,6 +581,9 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 	if req.Metadata != nil && req.Metadata["queue_timeout_url"] != "" {
 		timeoutURL = req.Metadata["queue_timeout_url"]
 	}
+	if err := validateCallbackURLs(resultURL, timeoutURL, "disbursement"); err != nil {
+		return nil, err
+	}
 
 	commandID := "BusinessPayment"
 	if req.Metadata != nil && req.Metadata["command_id"] != "" {
@@ -591,8 +618,10 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 
 	success := b2cResp.ResponseCode == "0"
 	status := paykit.StatusProcessing
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", b2cResp.ResponseCode)
 	}
 
 	rawJSON, _ := json.Marshal(b2cResp)
@@ -602,6 +631,7 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 		Message:       b2cResp.ResponseDescription,
 		TransactionID: b2cResp.ConversationID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"conversationID":           b2cResp.ConversationID,
@@ -609,4 +639,14 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 			"responseCode":             b2cResp.ResponseCode,
 		},
 	}, nil
+}
+
+func validateCallbackURLs(resultURL, timeoutURL, op string) error {
+	if strings.TrimSpace(resultURL) == "" {
+		return fmt.Errorf("mpesa: result URL is required for %s", op)
+	}
+	if strings.TrimSpace(timeoutURL) == "" {
+		return fmt.Errorf("mpesa: queue timeout URL is required for %s", op)
+	}
+	return nil
 }
