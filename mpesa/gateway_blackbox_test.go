@@ -67,6 +67,8 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 		BusinessShortCode:  "174379",
 		BaseURL:            server.URL,
 		CallbackURL:        "https://example.com/stk-callback",
+		ResultURL:          "https://example.com/mpesa-result",
+		QueueTimeOutURL:    "https://example.com/mpesa-timeout",
 		InitiatorName:      "operator",
 		SecurityCredential: "encrypted-password",
 		HTTPClient: paykit.NewHTTPClient(paykit.HTTPClientConfig{

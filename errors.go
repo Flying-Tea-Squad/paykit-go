@@ -61,10 +61,12 @@ var (
 // by provider namespace.
 var gatewayErrorMap = map[string]map[string]string{
 	"mpesa": {
+		"1":              ErrInsufficientFunds,
+		"1019":           ErrTimeout,
+		"1025":           ErrTimeout,
 		"1032":           ErrUserCancelled,
 		"1037":           ErrPinTimeout,
 		"2001":           ErrInvalidPhoneNumber,
-		"1025":           ErrTimeout,
 		"SFC_IC_0000006": ErrDailyLimitExceeded,
 		"SFC_IC_0000003": ErrInvalidShortCode,
 	},
