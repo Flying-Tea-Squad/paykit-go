@@ -13,10 +13,11 @@ import (
 
 func TestNewClientValidation(t *testing.T) {
 	tests := []struct {
-		name    string
-		cfg     Config
-		wantErr bool
-		wantURL string
+		name                 string
+		cfg                  Config
+		wantErr              bool
+		wantURL              string
+		wantNotificationType string
 	}{
 		{
 			name:    "missing consumer key",
@@ -62,7 +63,8 @@ func TestNewClientValidation(t *testing.T) {
 				BaseURL:             "https://example.test/pesapal/",
 				IPNNotificationType: "get",
 			},
-			wantURL: "https://example.test/pesapal",
+			wantURL:              "https://example.test/pesapal",
+			wantNotificationType: "GET",
 		},
 	}
 
@@ -80,6 +82,9 @@ func TestNewClientValidation(t *testing.T) {
 			}
 			if client.baseURL != tc.wantURL {
 				t.Errorf("baseURL = %q, want %q", client.baseURL, tc.wantURL)
+			}
+			if tc.wantNotificationType != "" && client.ipnNotificationType != tc.wantNotificationType {
+				t.Errorf("ipnNotificationType = %q, want %q", client.ipnNotificationType, tc.wantNotificationType)
 			}
 		})
 	}
@@ -173,4 +178,56 @@ func TestTokenManagerErrorResponses(t *testing.T) {
 			t.Fatal("GetAccessToken() expected error for HTTP 401, got nil")
 		}
 	})
+}
+
+func TestTokenManagerRefreshesWithinExpiryBuffer(t *testing.T) {
+	var authCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		call := authCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if call == 1 {
+			_ = json.NewEncoder(w).Encode(AuthResponse{
+				Token:      "expiring-soon-token",
+				ExpiryDate: time.Now().Add(15 * time.Second).UTC().Format(time.RFC3339),
+				Status:     "200",
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(AuthResponse{
+			Token:      "refreshed-bearer-token",
+			ExpiryDate: time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339),
+			Status:     "200",
+		})
+	}))
+	defer srv.Close()
+
+	tm := NewTokenManager(nil, "test-key", "test-secret", srv.URL)
+
+	tok1, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("first GetAccessToken() error = %v", err)
+	}
+	if tok1 != "expiring-soon-token" {
+		t.Errorf("first token = %q, want %q", tok1, "expiring-soon-token")
+	}
+
+	tok2, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("second GetAccessToken() error = %v", err)
+	}
+	if tok2 != "refreshed-bearer-token" {
+		t.Errorf("second token = %q, want %q", tok2, "refreshed-bearer-token")
+	}
+
+	tok3, err := tm.GetAccessToken(context.Background())
+	if err != nil {
+		t.Fatalf("third GetAccessToken() error = %v", err)
+	}
+	if tok3 != "refreshed-bearer-token" {
+		t.Errorf("third token = %q, want %q", tok3, "refreshed-bearer-token")
+	}
+
+	if got := authCalls.Load(); got != 2 {
+		t.Errorf("auth endpoint called %d times, want 2", got)
+	}
 }
