@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Airtel Money & Multi-Telco Documentation (`airtel`, `telco`)**:
+  - Package-level `doc.go` overviews and runnable `Example*` tests (`ExampleNew`, `ExampleGateway_QueryStatus`, `ExampleDetectTelco`, `ExampleNewRouter`, `ExampleRouter_ResolveGateway`, `ExampleRouter_Charge`, `ExampleRouter_Disburse`).
+  - Complete consumer-centric Godoc comments across exported `airtel` types, constructors, and struct fields.
+
 ## [0.2.0] - 2026-12-03
 
 Initial pre-1.0 public release consolidating **Milestone 1 (Core Architecture, Domain Types & Transport)** and **Milestone 2 (Unified Webhook & Event Engine)**, alongside foundational M-Pesa, Airtel Money, Pesapal, and testing components already merged on `main`.
