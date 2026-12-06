@@ -80,7 +80,7 @@ type Config struct {
 	AllowedCIDRs []string
 }
 
-// Gateway implements paykit.Gateway, paykit.Disburser, and paykit.WebhookHandler
+// Gateway implements paykit.Gateway, paykit.Disburser, paykit.BalanceChecker, and paykit.WebhookHandler
 // for Safaricom M-Pesa Daraja 2.0.
 type Gateway struct {
 	client     *Client
