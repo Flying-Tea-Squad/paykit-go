@@ -241,6 +241,19 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and notable changes.
 
 ---
 
+## Contributors
+
+This project was made possible by the contributions of:
+
+<a href="https://github.com/Flying-Tea-Squad/paykit-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Flying-Tea-Squad/paykit-go" />
+  
+</a>
+
+<br>
+
+[Back to the top &uparrow;](#table-of-contents)
+
 ## License
 
 Released under the [MIT License](LICENSE).
