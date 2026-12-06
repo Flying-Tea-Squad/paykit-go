@@ -70,6 +70,12 @@ type Config struct {
 
 	// HTTPClient is the underlying HTTP transport client. If nil, a default paykit.HTTPClient is created.
 	HTTPClient *paykit.HTTPClient
+
+	// VerifyOriginIP enables Safaricom source IP whitelist verification in ParseAndVerify.
+	VerifyOriginIP bool
+
+	// AllowedCIDRs optionally overrides the default Safaricom Daraja CIDR ranges used when VerifyOriginIP is true.
+	AllowedCIDRs []string
 }
 
 // Gateway implements paykit.Gateway and paykit.Disburser for Safaricom M-Pesa Daraja 2.0.
@@ -82,8 +88,9 @@ type Gateway struct {
 type MpesaGateway = Gateway
 
 var (
-	_ paykit.Gateway   = (*Gateway)(nil)
-	_ paykit.Disburser = (*Gateway)(nil)
+	_ paykit.Gateway        = (*Gateway)(nil)
+	_ paykit.Disburser      = (*Gateway)(nil)
+	_ paykit.WebhookHandler = (*Gateway)(nil)
 )
 
 // New initializes and returns a new M-Pesa Gateway instance configured with the provided options.
