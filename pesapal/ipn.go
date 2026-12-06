@@ -212,7 +212,7 @@ func mapPesapalStatus(resp *TransactionStatusResponse) (paykit.TransactionStatus
 		return paykit.StatusSuccess, paykit.EventChargeCompleted, ""
 	case desc == "REVERSED" || (desc == "" && resp.StatusCode == 3):
 		return paykit.StatusCancelled, paykit.EventChargeFailed, mapPesapalErrorCode(resp)
-	case desc == "FAILED" || desc == "INVALID" || resp.StatusCode == 2 || resp.StatusCode == 0:
+	case desc == "FAILED" || desc == "INVALID" || (desc == "" && (resp.StatusCode == 2 || resp.StatusCode == 0)):
 		return paykit.StatusFailed, paykit.EventChargeFailed, mapPesapalErrorCode(resp)
 	default:
 		parsed := paykit.ParseTransactionStatus(resp.PaymentStatusDescription)
