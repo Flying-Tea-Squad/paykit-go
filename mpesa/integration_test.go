@@ -3,34 +3,14 @@ package mpesa_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
 	"github.com/Flying-Tea-Squad/paykit-go/mpesa"
 )
-
-var (
-	registerMpesaOnce sync.Once
-	integrationCfg    atomic.Pointer[mpesa.Config]
-)
-
-func registerMpesaForIntegration(cfg mpesa.Config) {
-	integrationCfg.Store(&cfg)
-	registerMpesaOnce.Do(func() {
-		paykit.Register("mpesa", func() (paykit.Gateway, error) {
-			loaded := integrationCfg.Load()
-			if loaded == nil {
-				return nil, errors.New("mpesa integration config not initialized")
-			}
-			return mpesa.New(*loaded)
-		})
-	})
-}
 
 func TestMpesaIntegration(t *testing.T) {
 	var rejectNextSTK atomic.Bool
@@ -158,14 +138,12 @@ func TestMpesaIntegration(t *testing.T) {
 		}),
 	}
 
-	registerMpesaForIntegration(cfg)
-
 	ctx := context.Background()
 
-	t.Run("registry lookup and charge flow", func(t *testing.T) {
-		gw, err := paykit.Get("mpesa")
+	t.Run("direct constructor and charge flow", func(t *testing.T) {
+		gw, err := mpesa.New(cfg)
 		if err != nil {
-			t.Fatalf("paykit.Get(\"mpesa\") failed: %v", err)
+			t.Fatalf("mpesa.New failed: %v", err)
 		}
 		if gw.Name() != "mpesa" {
 			t.Fatalf("expected gateway name %q, got %q", "mpesa", gw.Name())
