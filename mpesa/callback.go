@@ -73,25 +73,9 @@ type stkPushCallbackItem struct {
 // Successful callbacks (ResultCode == 0) will always have all the named fields
 // filled out.
 func ParseSTKPushCallback(data []byte) (*STKPushCallbackResult, error) {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, errors.New("mpesa: parse STK Push callback: empty payload")
-	}
-
 	var envelope stkPushCallbackEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if err := decoder.Decode(&envelope); err != nil {
-		return nil, fmt.Errorf("mpesa: parse STK Push callback: invalid JSON: %w", err)
-	}
-
-	// Accept trailing whitespace, but reject a second value so callers cannot
-	// accidentally treat two concatenated callbacks as one verified payload.
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return nil, errors.New("mpesa: parse STK Push callback: payload contains multiple JSON values")
-		}
-
-		return nil, fmt.Errorf("mpesa: parse STK Push callback: invalid trailing JSON: %w", err)
+	if err := decodeSingleJSON(data, &envelope, "parse STK Push callback"); err != nil {
+		return nil, err
 	}
 
 	callback := envelope.Body.STKCallback
