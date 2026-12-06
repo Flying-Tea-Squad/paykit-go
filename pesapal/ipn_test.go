@@ -135,16 +135,19 @@ func TestRegisterIPN(t *testing.T) {
 
 func TestParseAndVerify(t *testing.T) {
 	tests := []struct {
-		name           string
-		method         string
-		target         string
-		body           string
-		statusResp     pesapal.TransactionStatusResponse
-		wantStatus     paykit.TransactionStatus
-		wantEventType  paykit.EventType
-		wantAmount     int64
-		wantCurrency   string
-		wantErrorEmpty bool
+		name              string
+		method            string
+		target            string
+		body              string
+		statusResp        pesapal.TransactionStatusResponse
+		wantStatus        paykit.TransactionStatus
+		wantEventType     paykit.EventType
+		wantTransactionID string
+		wantReference     string
+		wantTimestamp     time.Time
+		wantAmount        int64
+		wantCurrency      string
+		wantErrorEmpty    bool
 	}{
 		{
 			name:   "POST JSON IPN completed payment",
@@ -170,11 +173,14 @@ func TestParseAndVerify(t *testing.T) {
 				Currency:                 "KES",
 				Status:                   "200",
 			},
-			wantStatus:     paykit.StatusSuccess,
-			wantEventType:  paykit.EventChargeCompleted,
-			wantAmount:     150050,
-			wantCurrency:   "KES",
-			wantErrorEmpty: true,
+			wantStatus:        paykit.StatusSuccess,
+			wantEventType:     paykit.EventChargeCompleted,
+			wantTransactionID: "trk-completed-001",
+			wantReference:     "INV-1001",
+			wantTimestamp:     time.Date(2026, 10, 29, 12, 30, 0, 0, time.UTC),
+			wantAmount:        150050,
+			wantCurrency:      "KES",
+			wantErrorEmpty:    true,
 		},
 		{
 			name:   "GET query IPN failed payment",
@@ -192,11 +198,14 @@ func TestParseAndVerify(t *testing.T) {
 				Currency:                 "USD",
 				Status:                   "200",
 			},
-			wantStatus:     paykit.StatusFailed,
-			wantEventType:  paykit.EventChargeFailed,
-			wantAmount:     2500,
-			wantCurrency:   "USD",
-			wantErrorEmpty: false,
+			wantStatus:        paykit.StatusFailed,
+			wantEventType:     paykit.EventChargeFailed,
+			wantTransactionID: "trk-failed-002",
+			wantReference:     "INV-1002",
+			wantTimestamp:     time.Date(2026, 10, 29, 13, 0, 0, 0, time.UTC),
+			wantAmount:        2500,
+			wantCurrency:      "USD",
+			wantErrorEmpty:    false,
 		},
 		{
 			name:   "POST JSON IPN reversed payment",
@@ -215,11 +224,40 @@ func TestParseAndVerify(t *testing.T) {
 				Currency:                 "KES",
 				Status:                   "200",
 			},
-			wantStatus:     paykit.StatusCancelled,
-			wantEventType:  paykit.EventChargeFailed,
-			wantAmount:     50000,
-			wantCurrency:   "KES",
-			wantErrorEmpty: false,
+			wantStatus:        paykit.StatusCancelled,
+			wantEventType:     paykit.EventChargeFailed,
+			wantTransactionID: "trk-reversed-003",
+			wantReference:     "INV-1003",
+			wantAmount:        50000,
+			wantCurrency:      "KES",
+			wantErrorEmpty:    false,
+		},
+		{
+			name:   "POST JSON IPN pending payment with omitted status_code",
+			method: http.MethodPost,
+			target: "/webhooks/pesapal",
+			body: `{
+				"OrderNotificationType": "IPNCHANGE",
+				"OrderTrackingId": "trk-pending-004",
+				"OrderMerchantReference": "INV-1004"
+			}`,
+			statusResp: pesapal.TransactionStatusResponse{
+				Amount:                   100.00,
+				CreatedDate:              "2026-10-29T13:30:00Z",
+				PaymentStatusDescription: "PENDING",
+				StatusCode:               0,
+				MerchantReference:        "INV-1004",
+				Currency:                 "KES",
+				Status:                   "200",
+			},
+			wantStatus:        paykit.StatusPendingAction,
+			wantEventType:     paykit.EventChargeFailed,
+			wantTransactionID: "trk-pending-004",
+			wantReference:     "INV-1004",
+			wantTimestamp:     time.Date(2026, 10, 29, 13, 30, 0, 0, time.UTC),
+			wantAmount:        10000,
+			wantCurrency:      "KES",
+			wantErrorEmpty:    false,
 		},
 	}
 
@@ -231,6 +269,9 @@ func TestParseAndVerify(t *testing.T) {
 				}
 				if r.Method != http.MethodGet {
 					t.Fatalf("unexpected method: %s", r.Method)
+				}
+				if got := r.Header.Get("Content-Type"); got != "" {
+					t.Errorf("GET request unexpectedly set Content-Type = %q", got)
 				}
 				if got := r.Header.Get("Authorization"); got != "Bearer test-pesapal-token" {
 					t.Fatalf("Authorization header = %q, want %q", got, "Bearer test-pesapal-token")
@@ -274,6 +315,15 @@ func TestParseAndVerify(t *testing.T) {
 			}
 			if event.Type != tc.wantEventType {
 				t.Errorf("Type = %q, want %q", event.Type, tc.wantEventType)
+			}
+			if event.TransactionID != tc.wantTransactionID {
+				t.Errorf("TransactionID = %q, want %q", event.TransactionID, tc.wantTransactionID)
+			}
+			if event.Reference != tc.wantReference {
+				t.Errorf("Reference = %q, want %q", event.Reference, tc.wantReference)
+			}
+			if !tc.wantTimestamp.IsZero() && !event.Timestamp.Equal(tc.wantTimestamp) {
+				t.Errorf("Timestamp = %v, want %v", event.Timestamp, tc.wantTimestamp)
 			}
 			if event.Amount.Amount() != tc.wantAmount {
 				t.Errorf("Amount.Amount() = %d, want %d", event.Amount.Amount(), tc.wantAmount)
@@ -353,6 +403,14 @@ func TestParseAndVerifyErrors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/ipn", strings.NewReader(`{"OrderTrackingId":"trk-api-err"}`))
 		if _, err := client.ParseAndVerify(req); err == nil {
 			t.Fatal("ParseAndVerify() expected error for PesapalError from status endpoint, got nil")
+		}
+	})
+
+	t.Run("oversized IPN body", func(t *testing.T) {
+		oversized := `{"OrderTrackingId":"` + strings.Repeat("a", 1<<20) + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/ipn", strings.NewReader(oversized))
+		if _, err := client.ParseAndVerify(req); err == nil {
+			t.Fatal("ParseAndVerify() expected error for oversized IPN body, got nil")
 		}
 	})
 }
