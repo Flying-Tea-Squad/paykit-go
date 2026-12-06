@@ -119,7 +119,7 @@ func (c *Client) GenerateDynamicQR(ctx context.Context, req DynamicQRRequest) (*
 	httpReq.Header.Set("Authorization", "Bearer "+token)
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.HTTPClient.Do(httpReq)
+	resp, err := c.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("mpesa: qr request: %w", err)
 	}
