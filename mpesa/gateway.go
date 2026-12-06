@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
+	"github.com/Flying-Tea-Squad/paykit-go/webhook"
 )
 
 // Environment specifies the target deployment environment for Safaricom Daraja endpoints.
@@ -78,10 +80,12 @@ type Config struct {
 	AllowedCIDRs []string
 }
 
-// Gateway implements paykit.Gateway and paykit.Disburser for Safaricom M-Pesa Daraja 2.0.
+// Gateway implements paykit.Gateway, paykit.Disburser, and paykit.WebhookHandler
+// for Safaricom M-Pesa Daraja 2.0.
 type Gateway struct {
-	client *Client
-	cfg    Config
+	client     *Client
+	cfg        Config
+	ipVerifier *webhook.IPVerifierConfig
 }
 
 // MpesaGateway is an alias for Gateway, providing alternative name discovery.
@@ -133,6 +137,12 @@ func New(cfg Config) (*Gateway, error) {
 		})
 	}
 
+	ipVerifier, allowedCIDRs, err := buildIPVerifier(cfg.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg.AllowedCIDRs = allowedCIDRs
+
 	tokenManager := NewTokenManager(
 		cfg.HTTPClient,
 		cfg.ConsumerKey,
@@ -148,8 +158,9 @@ func New(cfg Config) (*Gateway, error) {
 	)
 
 	return &Gateway{
-		client: client,
-		cfg:    cfg,
+		client:     client,
+		cfg:        cfg,
+		ipVerifier: ipVerifier,
 	}, nil
 }
 
@@ -169,10 +180,36 @@ func NewWithClient(client *Client, cfg Config) (*Gateway, error) {
 		return nil, err
 	}
 
+	ipVerifier, allowedCIDRs, err := buildIPVerifier(cfg.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg.AllowedCIDRs = allowedCIDRs
+
 	return &Gateway{
-		client: client,
-		cfg:    cfg,
+		client:     client,
+		cfg:        cfg,
+		ipVerifier: ipVerifier,
 	}, nil
+}
+
+func buildIPVerifier(allowedCIDRs []string) (*webhook.IPVerifierConfig, []string, error) {
+	if len(allowedCIDRs) == 0 {
+		return nil, nil, nil
+	}
+
+	cloned := make([]string, len(allowedCIDRs))
+	for i, raw := range allowedCIDRs {
+		trimmed := strings.TrimSpace(raw)
+		if _, _, err := net.ParseCIDR(trimmed); err != nil {
+			return nil, nil, fmt.Errorf("mpesa: invalid allowed CIDR %q: %w", raw, err)
+		}
+		cloned[i] = trimmed
+	}
+
+	verifier := &webhook.IPVerifierConfig{}
+	webhook.WithAllowedCIDRs(cloned)(verifier)
+	return verifier, cloned, nil
 }
 
 // initSecurityCredential auto-generates SecurityCredential from InitiatorPassword and CertificatePEM
