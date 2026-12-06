@@ -498,3 +498,181 @@ func TestGateway_ParseAndVerify(t *testing.T) {
 		}
 	})
 }
+
+func TestWebhookEdgeCases(t *testing.T) {
+	eat := time.FixedZone("EAT", 3*60*60)
+
+	t.Run("nil gateway receiver", func(t *testing.T) {
+		var nilGw *mpesa.Gateway
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(`{"TransID":"T1","TransAmount":"10"}`))
+		if _, err := nilGw.ParseAndVerify(req); err == nil {
+			t.Fatal("expected error for nil gateway receiver, got nil")
+		}
+	})
+
+	t.Run("explicit null dispatch fields", func(t *testing.T) {
+		gw := newTestWebhookGateway(t, false, nil)
+		for _, payload := range []string{
+			`{"Result": null}`,
+			`{"Body": {"stkCallback": null}}`,
+		} {
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(payload))
+			if _, err := gw.ParseAndVerify(req); err == nil {
+				t.Errorf("expected error for payload %s, got nil", payload)
+			}
+		}
+	})
+
+	t.Run("amount decimal, overflow, and zero-amount handling", func(t *testing.T) {
+		invalidAmounts := []struct {
+			name string
+			raw  string
+		}{
+			{name: "more than 2 decimal places", raw: `"10.123"`},
+			{name: "scientific notation", raw: `"1e2"`},
+			{name: "null", raw: `null`},
+			{name: "int64 overflow", raw: `"999999999999999999"`},
+		}
+		for _, tc := range invalidAmounts {
+			t.Run(tc.name, func(t *testing.T) {
+				payload := `{"TransID":"RKL001","TransAmount":` + tc.raw + `}`
+				if _, err := mpesa.ParseC2BCallback([]byte(payload)); err == nil {
+					t.Errorf("expected error for TransAmount=%s, got nil", tc.raw)
+				}
+			})
+		}
+
+		for _, zeroRaw := range []string{`"0"`, `"0.00"`} {
+			payload := `{"TransID":"RKL000","TransAmount":` + zeroRaw + `}`
+			ev, err := mpesa.ParseC2BCallback([]byte(payload))
+			if err != nil {
+				t.Fatalf("expected zero-amount %s to succeed, got %v", zeroRaw, err)
+			}
+			if ev.Amount.Amount() != 0 || ev.Amount.Currency() != "KES" {
+				t.Errorf("got Amount=%v, want 0 KES", ev.Amount)
+			}
+		}
+	})
+
+	t.Run("ParseResultCallback string ResultCode, ConversationID fallback, timestamps, and non-phone party", func(t *testing.T) {
+		successPayload := `{
+			"Result": {
+				"ResultType": 0,
+				"ResultCode": "0",
+				"ResultDesc": "Success",
+				"OriginatorConversationID": "",
+				"ConversationID": "AG_CONV_FALLBACK",
+				"TransactionID": "TX_STR_0",
+				"ResultParameters": {
+					"ResultParameter": [
+						{"Key": "TransactionAmount", "Value": "0.00"},
+						{"Key": "ReceiverPartyPublicName", "Value": "600000 - Business"},
+						{"Key": "TransactionCompletedDateTime", "Value": "20260802140530"}
+					]
+				}
+			}
+		}`
+		ev, err := mpesa.ParseResultCallback([]byte(successPayload))
+		if err != nil {
+			t.Fatalf("ParseResultCallback() failed: %v", err)
+		}
+		if ev.Type != paykit.EventDisbursementCompleted || ev.Status != paykit.StatusSuccess {
+			t.Errorf("got type=%q status=%q, want disbursement.completed / success", ev.Type, ev.Status)
+		}
+		if ev.Reference != "AG_CONV_FALLBACK" {
+			t.Errorf("Reference = %q, want AG_CONV_FALLBACK", ev.Reference)
+		}
+		if ev.Phone != "" {
+			t.Errorf("Phone = %q, want empty for non-phone ReceiverPartyPublicName", ev.Phone)
+		}
+		if ev.Metadata["receiverPartyPublicName"] != "600000 - Business" {
+			t.Errorf("Metadata[receiverPartyPublicName] = %v, want 600000 - Business", ev.Metadata["receiverPartyPublicName"])
+		}
+		wantTS := time.Date(2026, 8, 2, 14, 5, 30, 0, eat)
+		if !ev.Timestamp.Equal(wantTS) {
+			t.Errorf("Timestamp = %v, want %v", ev.Timestamp, wantTS)
+		}
+
+		failedRFC3339Payload := `{
+			"Result": {
+				"ResultType": 0,
+				"ResultCode": "2001",
+				"ResultDesc": "The initiator information is invalid.",
+				"OriginatorConversationID": "ORIG-2001",
+				"TransactionID": "TX_STR_2001",
+				"ResultParameters": {
+					"ResultParameter": [
+						{"Key": "TransactionCompletedDateTime", "Value": "2026-08-02T14:05:30+03:00"}
+					]
+				}
+			}
+		}`
+		evFail, err := mpesa.ParseResultCallback([]byte(failedRFC3339Payload))
+		if err != nil {
+			t.Fatalf("ParseResultCallback() failed: %v", err)
+		}
+		if evFail.Type != paykit.EventDisbursementFailed || evFail.Status != paykit.StatusFailed {
+			t.Errorf("got type=%q status=%q, want disbursement.failed / failed", evFail.Type, evFail.Status)
+		}
+		wantErrCode := paykit.MapGatewayErrorCode("mpesa", "2001")
+		if evFail.ErrorCode != wantErrCode {
+			t.Errorf("ErrorCode = %q, want %q", evFail.ErrorCode, wantErrCode)
+		}
+		if !evFail.Timestamp.Equal(wantTS) {
+			t.Errorf("RFC3339 Timestamp = %v, want %v", evFail.Timestamp, wantTS)
+		}
+	})
+
+	t.Run("VerifyOriginIP bare IP, empty RemoteAddr, invalid AllowedCIDRs, and slice isolation", func(t *testing.T) {
+		c2bPayload := `{"TransID":"RKL999","TransAmount":"100.00","MSISDN":"254712345678"}`
+		ipGw := newTestWebhookGateway(t, true, nil)
+
+		bareIPReq := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(c2bPayload))
+		bareIPReq.RemoteAddr = "196.201.214.1"
+		if _, err := ipGw.ParseAndVerify(bareIPReq); err != nil {
+			t.Fatalf("expected bare Safaricom IP to pass, got %v", err)
+		}
+
+		emptyIPReq := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(c2bPayload))
+		emptyIPReq.RemoteAddr = ""
+		if _, err := ipGw.ParseAndVerify(emptyIPReq); err == nil {
+			t.Fatal("expected error for empty RemoteAddr, got nil")
+		}
+
+		for _, badCIDR := range []string{"10.20.0.1", "not-a-cidr", ""} {
+			if _, err := mpesa.New(mpesa.Config{
+				ConsumerKey:       "k",
+				ConsumerSecret:    "s",
+				Passkey:           "p",
+				BusinessShortCode: "174379",
+				AllowedCIDRs:      []string{badCIDR},
+			}); err == nil {
+				t.Errorf("mpesa.New() with invalid CIDR %q: expected error, got nil", badCIDR)
+			}
+
+			client := mpesa.NewMpesaClient("https://sandbox.safaricom.co.ke", paykit.NewHTTPClient(paykit.HTTPClientConfig{}), "p", nil)
+			if _, err := mpesa.NewWithClient(client, mpesa.Config{
+				BusinessShortCode: "174379",
+				AllowedCIDRs:      []string{badCIDR},
+			}); err == nil {
+				t.Errorf("mpesa.NewWithClient() with invalid CIDR %q: expected error, got nil", badCIDR)
+			}
+		}
+
+		cidrs := []string{"10.20.0.0/16"}
+		isolatedGw := newTestWebhookGateway(t, true, cidrs)
+		cidrs[0] = "192.168.0.0/16"
+
+		origAllowedReq := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(c2bPayload))
+		origAllowedReq.RemoteAddr = "10.20.1.5:1234"
+		if _, err := isolatedGw.ParseAndVerify(origAllowedReq); err != nil {
+			t.Fatalf("expected original CIDR 10.20.0.0/16 to remain active after slice mutation, got %v", err)
+		}
+
+		mutatedReq := httptest.NewRequest(http.MethodPost, "/webhooks/mpesa", strings.NewReader(c2bPayload))
+		mutatedReq.RemoteAddr = "192.168.1.5:1234"
+		if _, err := isolatedGw.ParseAndVerify(mutatedReq); err == nil {
+			t.Fatal("mutated caller slice should not affect pre-parsed Gateway AllowedCIDRs")
+		}
+	})
+}
