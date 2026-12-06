@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -230,7 +231,7 @@ func (g *Gateway) ParseAndVerify(r *http.Request) (*paykit.Event, error) {
 	}
 
 	if g.cfg.VerifyOriginIP {
-		if err := verifyOriginIP(r.RemoteAddr, g.cfg.AllowedCIDRs); err != nil {
+		if err := g.verifyOriginIP(r.RemoteAddr); err != nil {
 			return nil, err
 		}
 	}
@@ -286,10 +287,19 @@ func (g *Gateway) ParseAndVerify(r *http.Request) (*paykit.Event, error) {
 	return event, nil
 }
 
-func verifyOriginIP(remoteAddr string, allowedCIDRs []string) error {
-	if len(allowedCIDRs) > 0 {
-		verifier := &webhook.IPVerifierConfig{}
-		webhook.WithAllowedCIDRs(allowedCIDRs)(verifier)
+func (g *Gateway) verifyOriginIP(remoteAddr string) error {
+	if g.ipVerifier != nil {
+		if !g.ipVerifier.Verify(remoteAddr) {
+			return fmt.Errorf("mpesa: unauthorized webhook source IP %q", remoteAddr)
+		}
+		return nil
+	}
+
+	if len(g.cfg.AllowedCIDRs) > 0 {
+		verifier, _, err := buildIPVerifier(g.cfg.AllowedCIDRs)
+		if err != nil {
+			return err
+		}
 		if !verifier.Verify(remoteAddr) {
 			return fmt.Errorf("mpesa: unauthorized webhook source IP %q", remoteAddr)
 		}
@@ -468,6 +478,10 @@ func parseDecimalAmountCents(raw json.RawMessage, fieldName string) (int64, erro
 		if err != nil {
 			return 0, fmt.Errorf("invalid %s %q", fieldName, s)
 		}
+	}
+
+	if whole > (math.MaxInt64-cents)/100 {
+		return 0, fmt.Errorf("invalid %s %q: amount overflows int64", fieldName, s)
 	}
 
 	return whole*100 + cents, nil
