@@ -41,8 +41,6 @@ func (t TransactionType) valid() bool {
 	return false
 }
 
-
-
 // PNG decodes the QR code into raw PNG bytes.
 func (r *DynamicQRResponse) PNG() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(r.QRCode)

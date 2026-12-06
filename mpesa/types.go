@@ -244,9 +244,9 @@ type DynamicQRRequest struct {
 	Amount         uint32 `json:"Amount"`
 	TrxCode        string `json:"TrxCode"` // Valid values: BG, WA, PB, SM, SB
 	CPI            string `json:"CPI"`     // Credit Party Identifier (Shortcode, MSISDN, Till)
-	Size           int `json:"Size"`    // Image width/height in pixels
+	Size           int    `json:"Size"`    // Image width/height in pixels
 }
- 
+
 // QRResponse delivers the synchronous payload containing the base64 image data.
 type DynamicQRResponse struct {
 	ResponseCode        string `json:"ResponseCode"`
@@ -254,7 +254,6 @@ type DynamicQRResponse struct {
 	ResponseDescription string `json:"ResponseDescription"`
 	QRCode              string `json:"QRCode"` // Base64 encoded string representing the square QR image
 }
-
 
 type dynamicQRPayload struct {
 	MerchantName string `json:"MerchantName"`
