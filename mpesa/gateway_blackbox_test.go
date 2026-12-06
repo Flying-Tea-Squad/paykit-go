@@ -14,8 +14,10 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 	// Verify compile-time and runtime interface assertions from consumer perspective
 	var _ paykit.Gateway = (*mpesa.Gateway)(nil)
 	var _ paykit.Disburser = (*mpesa.Gateway)(nil)
+	var _ paykit.BalanceChecker = (*mpesa.Gateway)(nil)
 	var _ paykit.Gateway = (*mpesa.MpesaGateway)(nil)
 	var _ paykit.Disburser = (*mpesa.MpesaGateway)(nil)
+	var _ paykit.BalanceChecker = (*mpesa.MpesaGateway)(nil)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -53,6 +55,13 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 				"ResponseCode": "0",
 				"ResponseDescription": "Accept the service request successfully"
 			}`))
+		case "/mpesa/accountbalance/v1/query":
+			_, _ = w.Write([]byte(`{
+				"ConversationID": "AG_BAL_999",
+				"OriginatorConversationID": "ORIG_BAL_999",
+				"ResponseCode": "0",
+				"ResponseDescription": "Accept the service request successfully."
+			}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -71,6 +80,8 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 		QueueTimeOutURL:    "https://example.com/mpesa-timeout",
 		InitiatorName:      "operator",
 		SecurityCredential: "encrypted-password",
+		ResultURL:          "https://example.com/result",
+		QueueTimeOutURL:    "https://example.com/timeout",
 		HTTPClient: paykit.NewHTTPClient(paykit.HTTPClientConfig{
 			IdempotencyPolicy: paykit.IdempotencyPolicyAutoGenerate,
 		}),
@@ -166,5 +177,24 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 	}
 	if refundResp.RefundID != "AG_REV_999" {
 		t.Errorf("unexpected RefundID: %s", refundResp.RefundID)
+	}
+
+	// 7. CheckBalance capability invocation
+	balChecker, ok := genericGW.(paykit.BalanceChecker)
+	if !ok {
+		t.Fatal("expected gateway to satisfy paykit.BalanceChecker interface")
+	}
+
+	balResp, err := balChecker.CheckBalance(ctx, &paykit.BalanceRequest{
+		Currency: "KES",
+	})
+	if err != nil {
+		t.Fatalf("CheckBalance failed: %v", err)
+	}
+	if !balResp.Success {
+		t.Error("expected successful balance check initiation")
+	}
+	if balResp.Metadata["conversationID"] != "AG_BAL_999" {
+		t.Errorf("unexpected conversationID: %v", balResp.Metadata["conversationID"])
 	}
 }
