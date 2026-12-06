@@ -15,8 +15,9 @@
 //
 // # Capabilities
 //
-// Gateway implements [github.com/Flying-Tea-Squad/paykit-go.Gateway] and
-// [github.com/Flying-Tea-Squad/paykit-go.Disburser]:
+// Gateway implements [github.com/Flying-Tea-Squad/paykit-go.Gateway],
+// [github.com/Flying-Tea-Squad/paykit-go.Disburser], and
+// [github.com/Flying-Tea-Squad/paykit-go.WebhookHandler]:
 //
 //   - [Gateway.Charge] starts an STK Push. The customer gets a prompt on their
 //     phone and enters their M-Pesa PIN. A successful call returns the status
@@ -26,6 +27,8 @@
 //   - [Gateway.Refund] requests a reversal of a completed transaction.
 //   - [Gateway.Disburse] sends money from the business account to a customer
 //     phone (B2C). Daraja processes it asynchronously.
+//   - [Gateway.ParseAndVerify] verifies and normalizes incoming STK Push, C2B,
+//     and B2C/async Result webhook requests into a shared [paykit.Event].
 //
 // # Amounts and phone numbers
 //
@@ -36,10 +39,21 @@
 //
 // # Callbacks
 //
-// STK Push results also arrive later as an HTTP POST to the callback URL, which
-// comes from the request or from Config.CallbackURL. Pass the request body to
-// [ParseSTKPushCallback]. A non-zero ResultCode, such as a cancelled prompt, is
-// a valid parsed result and not an error.
+// Daraja delivers asynchronous results and payment notifications via HTTP POST
+// webhooks. Use [Gateway.ParseAndVerify] (or [github.com/Flying-Tea-Squad/paykit-go/webhook.NewReceiver])
+// to dispatch and normalize incoming requests, or call the standalone parsers
+// directly:
+//
+//   - [ParseSTKPushCallback] parses STK Push callback payloads. A non-zero
+//     ResultCode, such as a cancelled prompt, is a valid parsed result and not
+//     an error.
+//   - [ParseC2BCallback] parses Daraja C2B confirmation and validation payloads.
+//   - [ParseResultCallback] parses asynchronous B2C, Reversal, Account Balance,
+//     and Transaction Status Result payloads.
+//
+// Set Config.VerifyOriginIP to true to enforce source IP allowlisting in
+// [Gateway.ParseAndVerify]. By default, Safaricom's Daraja IP ranges are used;
+// set Config.AllowedCIDRs to override them with custom CIDR blocks.
 //
 // # B2C and reversals
 //
