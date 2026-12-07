@@ -23,6 +23,7 @@
 - [Architecture and Packages](#architecture-and-packages)
 - [Development and Contributing](#development-and-contributing)
 - [License](#license)
+- [Contributors](#contributors)
 
 ---
 
