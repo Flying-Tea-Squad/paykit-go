@@ -91,6 +91,8 @@ type HTTPClientConfig struct {
 	// gateways may result in duplicate charges or disbursements if requests are replayed after transient
 	// transport drops or upstream 5xx errors. Defaults to false.
 	AllowMutatingRetries bool
+	RateLimit            *RateLimitConfig
+	ProviderRateLimits   map[string]RateLimitConfig
 }
 
 // HTTPClient executes HTTP requests for payment provider clients with production-ready defaults,
@@ -107,6 +109,7 @@ type HTTPClient struct {
 	retryBaseDelay       time.Duration
 	idempotencyPolicy    IdempotencyPolicy
 	allowMutatingRetries bool
+	rateLimiter          *providerRateLimiter
 }
 
 // NewHTTPClient creates a configured HTTP client suitable for payment gateway transport operations.
@@ -162,6 +165,7 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		retryBaseDelay:       retryBaseDelay,
 		idempotencyPolicy:    config.IdempotencyPolicy,
 		allowMutatingRetries: config.AllowMutatingRetries,
+		rateLimiter:          newProviderRateLimiter(config.RateLimit, config.ProviderRateLimits),
 	}
 }
 
@@ -266,6 +270,13 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 
 		if idempotencyKey != "" {
 			attemptReq.Header.Set(headerIdempotencyKey, idempotencyKey)
+		}
+
+		if err := c.waitForRateLimit(ctx, attemptReq); err != nil {
+			if lastErr != nil {
+				return nil, fmt.Errorf("%w: previous request error: %v", err, lastErr)
+			}
+			return nil, err
 		}
 
 		c.dumpRequest(attemptReq)
@@ -502,6 +513,13 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func (c *HTTPClient) waitForRateLimit(ctx context.Context, req *http.Request) error {
+	if c == nil || c.rateLimiter == nil {
+		return nil
+	}
+	return c.rateLimiter.wait(ctx, req)
 }
 
 func (c *HTTPClient) logDebug(message string, args ...any) {
