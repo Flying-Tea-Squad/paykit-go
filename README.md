@@ -19,7 +19,6 @@
 - [Quickstart](#quickstart)
   - [Local Testing with bogus](#local-testing-with-bogus)
   - [M-Pesa STK Push Collection](#m-pesa-stk-push-collection)
-  - [M-Pesa Daraja 2.0 Documentation](https://pkg.go.dev/github.com/Flying-Tea-Squad/paykit-go/mpesa)
   - [Receiving Webhooks](#receiving-webhooks)
 - [Architecture and Packages](#architecture-and-packages)
 - [Development and Contributing](#development-and-contributing)
