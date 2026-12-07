@@ -36,11 +36,8 @@ func (c *Client) AccountBalance(ctx context.Context, req BalanceRequest) (*Balan
 	if strings.TrimSpace(req.PartyA) == "" {
 		return nil, errors.New("mpesa: party A (short code) is required for account balance query")
 	}
-	if strings.TrimSpace(req.ResultURL) == "" {
-		return nil, errors.New("mpesa: result URL is required for account balance query")
-	}
-	if strings.TrimSpace(req.QueueTimeOutURL) == "" {
-		return nil, errors.New("mpesa: queue timeout URL is required for account balance query")
+	if err := validateCallbackURLs(req.ResultURL, req.QueueTimeOutURL, "account balance query"); err != nil {
+		return nil, err
 	}
 
 	if strings.TrimSpace(req.CommandID) == "" {
@@ -98,13 +95,9 @@ func (g *Gateway) CheckBalance(ctx context.Context, req *paykit.BalanceRequest) 
 	}
 
 	resultURL := resolveMetadataOverride(g.cfg.ResultURL, req.Metadata, "result_url")
-	if strings.TrimSpace(resultURL) == "" {
-		return nil, errors.New("mpesa: result URL is required for account balance query")
-	}
-
 	timeoutURL := resolveMetadataOverride(g.cfg.QueueTimeOutURL, req.Metadata, "queue_timeout_url")
-	if strings.TrimSpace(timeoutURL) == "" {
-		return nil, errors.New("mpesa: queue timeout URL is required for account balance query")
+	if err := validateCallbackURLs(resultURL, timeoutURL, "account balance query"); err != nil {
+		return nil, err
 	}
 
 	identifierType := resolveMetadataOverride("", req.Metadata, "identifier_type")
@@ -141,8 +134,10 @@ func (g *Gateway) CheckBalance(ctx context.Context, req *paykit.BalanceRequest) 
 }
 
 func resolveMetadataOverride(fallback string, metadata map[string]string, key string) string {
-	if metadata != nil && strings.TrimSpace(metadata[key]) != "" {
-		return metadata[key]
+	if metadata != nil {
+		if trimmed := strings.TrimSpace(metadata[key]); trimmed != "" {
+			return trimmed
+		}
 	}
 	return fallback
 }
