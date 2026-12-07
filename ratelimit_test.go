@@ -124,11 +124,12 @@ func TestProviderRateLimiter_Selection(t *testing.T) {
 func TestRateLimitProviderContext(t *testing.T) {
 	t.Parallel()
 
-	if p, ok := RateLimitProviderFromContext(nil); ok || p != "" {
+	var nilCtx context.Context
+	if p, ok := RateLimitProviderFromContext(nilCtx); ok || p != "" {
 		t.Fatalf("expected empty provider for nil context, got %q (%v)", p, ok)
 	}
 
-	ctx := WithRateLimitProvider(nil, "   ")
+	ctx := WithRateLimitProvider(nilCtx, "   ")
 	if p, ok := RateLimitProviderFromContext(ctx); ok || p != "" {
 		t.Fatalf("expected empty provider for blank input, got %q (%v)", p, ok)
 	}
