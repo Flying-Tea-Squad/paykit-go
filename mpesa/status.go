@@ -32,11 +32,8 @@ func (c *Client) TransactionStatus(ctx context.Context, req StatusRequest) (*Sta
 	if strings.TrimSpace(req.PartyA) == "" {
 		return nil, errors.New("mpesa: party A (short code) is required for transaction status query")
 	}
-	if strings.TrimSpace(req.ResultURL) == "" {
-		return nil, errors.New("mpesa: result URL is required for transaction status query")
-	}
-	if strings.TrimSpace(req.QueueTimeOutURL) == "" {
-		return nil, errors.New("mpesa: queue timeout URL is required for transaction status query")
+	if err := validateCallbackURLs(req.ResultURL, req.QueueTimeOutURL, "transaction status query"); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(req.TransactionID) == "" && strings.TrimSpace(req.OriginalConversationID) == "" {
 		return nil, errors.New("mpesa: transaction ID or original conversation ID is required for transaction status query")
