@@ -241,6 +241,12 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and notable changes.
 
 ---
 
+## License
+
+Released under the [MIT License](LICENSE).
+
+---
+
 ## Contributors
 
 This project was made possible by the contributions of:
@@ -253,7 +259,3 @@ This project was made possible by the contributions of:
 <br>
 
 [Back to the top &uparrow;](#table-of-contents)
-
-## License
-
-Released under the [MIT License](LICENSE).
