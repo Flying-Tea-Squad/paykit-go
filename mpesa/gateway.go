@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
+	"github.com/Flying-Tea-Squad/paykit-go/webhook"
 )
 
 // Environment specifies the target deployment environment for Safaricom Daraja endpoints.
@@ -70,20 +72,29 @@ type Config struct {
 
 	// HTTPClient is the underlying HTTP transport client. If nil, a default paykit.HTTPClient is created.
 	HTTPClient *paykit.HTTPClient
+
+	// VerifyOriginIP enables Safaricom source IP whitelist verification in ParseAndVerify.
+	VerifyOriginIP bool
+
+	// AllowedCIDRs optionally overrides the default Safaricom Daraja CIDR ranges used when VerifyOriginIP is true.
+	AllowedCIDRs []string
 }
 
-// Gateway implements paykit.Gateway and paykit.Disburser for Safaricom M-Pesa Daraja 2.0.
+// Gateway implements paykit.Gateway, paykit.Disburser, paykit.BalanceChecker, and paykit.WebhookHandler
+// for Safaricom M-Pesa Daraja 2.0.
 type Gateway struct {
-	client *Client
-	cfg    Config
+	client     *Client
+	cfg        Config
+	ipVerifier *webhook.IPVerifierConfig
 }
 
 // MpesaGateway is an alias for Gateway, providing alternative name discovery.
 type MpesaGateway = Gateway
 
 var (
-	_ paykit.Gateway   = (*Gateway)(nil)
-	_ paykit.Disburser = (*Gateway)(nil)
+	_ paykit.Gateway        = (*Gateway)(nil)
+	_ paykit.Disburser      = (*Gateway)(nil)
+	_ paykit.WebhookHandler = (*Gateway)(nil)
 )
 
 // New initializes and returns a new M-Pesa Gateway instance configured with the provided options.
@@ -126,6 +137,12 @@ func New(cfg Config) (*Gateway, error) {
 		})
 	}
 
+	ipVerifier, allowedCIDRs, err := buildIPVerifier(cfg.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg.AllowedCIDRs = allowedCIDRs
+
 	tokenManager := NewTokenManager(
 		cfg.HTTPClient,
 		cfg.ConsumerKey,
@@ -141,8 +158,9 @@ func New(cfg Config) (*Gateway, error) {
 	)
 
 	return &Gateway{
-		client: client,
-		cfg:    cfg,
+		client:     client,
+		cfg:        cfg,
+		ipVerifier: ipVerifier,
 	}, nil
 }
 
@@ -162,10 +180,36 @@ func NewWithClient(client *Client, cfg Config) (*Gateway, error) {
 		return nil, err
 	}
 
+	ipVerifier, allowedCIDRs, err := buildIPVerifier(cfg.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg.AllowedCIDRs = allowedCIDRs
+
 	return &Gateway{
-		client: client,
-		cfg:    cfg,
+		client:     client,
+		cfg:        cfg,
+		ipVerifier: ipVerifier,
 	}, nil
+}
+
+func buildIPVerifier(allowedCIDRs []string) (*webhook.IPVerifierConfig, []string, error) {
+	if len(allowedCIDRs) == 0 {
+		return nil, nil, nil
+	}
+
+	cloned := make([]string, len(allowedCIDRs))
+	for i, raw := range allowedCIDRs {
+		trimmed := strings.TrimSpace(raw)
+		if _, _, err := net.ParseCIDR(trimmed); err != nil {
+			return nil, nil, fmt.Errorf("mpesa: invalid allowed CIDR %q: %w", raw, err)
+		}
+		cloned[i] = trimmed
+	}
+
+	verifier := &webhook.IPVerifierConfig{}
+	webhook.WithAllowedCIDRs(cloned)(verifier)
+	return verifier, cloned, nil
 }
 
 // initSecurityCredential auto-generates SecurityCredential from InitiatorPassword and CertificatePEM
@@ -292,8 +336,10 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 
 	success := stkResp.ResponseCode == "0"
 	status := paykit.StatusPendingAction
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", stkResp.ResponseCode)
 	}
 
 	message := stkResp.CustomerMessage
@@ -309,6 +355,7 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 		TransactionID:     stkResp.CheckoutRequestID,
 		CheckoutRequestID: stkResp.CheckoutRequestID,
 		Status:            status,
+		ErrorCode:         errorCode,
 		Raw:               rawJSON,
 		Metadata: map[string]any{
 			"merchantRequestID":   stkResp.MerchantRequestID,
@@ -324,6 +371,7 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 // Success indicates whether the status query call itself completed successfully (ResponseCode "0").
 // The response maps Daraja ResultCodes to normalized paykit.TransactionStatus values:
 //   - "0": StatusSuccess
+//   - "1001" / "4999": StatusPendingAction (transaction still in progress)
 //   - "1032": StatusCancelled (customer cancelled on phone)
 //   - "1037" / "1025" / "1019": StatusTimeout
 //   - Any other non-zero code: StatusFailed
@@ -360,12 +408,25 @@ func (g *Gateway) QueryStatus(ctx context.Context, req *paykit.StatusRequest) (*
 	switch queryResp.ResultCode {
 	case "0":
 		status = paykit.StatusSuccess
+	case "1001", "4999":
+		status = paykit.StatusPendingAction
 	case "1032":
 		status = paykit.StatusCancelled
 	case "1037", "1025", "1019":
 		status = paykit.StatusTimeout
 	default:
 		status = paykit.StatusFailed
+	}
+
+	var errorCode string
+	if status == paykit.StatusFailed || status == paykit.StatusCancelled || status == paykit.StatusTimeout {
+		code := queryResp.ResultCode
+		if code == "" || code == "0" {
+			code = queryResp.ResponseCode
+		}
+		errorCode = paykit.MapGatewayErrorCode("mpesa", code)
+	} else if queryResp.ResponseCode != "0" {
+		errorCode = paykit.MapGatewayErrorCode("mpesa", queryResp.ResponseCode)
 	}
 
 	msg := queryResp.ResultDesc
@@ -380,6 +441,7 @@ func (g *Gateway) QueryStatus(ctx context.Context, req *paykit.StatusRequest) (*
 		Message:       msg,
 		TransactionID: queryResp.CheckoutRequestID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"merchantRequestID":   queryResp.MerchantRequestID,
@@ -453,6 +515,9 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 	if req.Metadata != nil && req.Metadata["queue_timeout_url"] != "" {
 		timeoutURL = req.Metadata["queue_timeout_url"]
 	}
+	if err := validateCallbackURLs(resultURL, timeoutURL, "transaction reversal"); err != nil {
+		return nil, err
+	}
 
 	revReq := ReversalRequest{
 		IdempotencyKey:     req.IdempotencyKey,
@@ -473,8 +538,10 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 
 	success := revResp.ResponseCode == "0"
 	status := paykit.StatusProcessing
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", revResp.ResponseCode)
 	}
 
 	rawJSON, _ := json.Marshal(revResp)
@@ -485,6 +552,7 @@ func (g *Gateway) Refund(ctx context.Context, req *paykit.RefundRequest) (*payki
 		RefundID:      revResp.ConversationID,
 		TransactionID: req.TransactionID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"conversationID":           revResp.ConversationID,
@@ -557,6 +625,9 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 	if req.Metadata != nil && req.Metadata["queue_timeout_url"] != "" {
 		timeoutURL = req.Metadata["queue_timeout_url"]
 	}
+	if err := validateCallbackURLs(resultURL, timeoutURL, "disbursement"); err != nil {
+		return nil, err
+	}
 
 	commandID := "BusinessPayment"
 	if req.Metadata != nil && req.Metadata["command_id"] != "" {
@@ -591,8 +662,10 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 
 	success := b2cResp.ResponseCode == "0"
 	status := paykit.StatusProcessing
+	var errorCode string
 	if !success {
 		status = paykit.StatusFailed
+		errorCode = paykit.MapGatewayErrorCode("mpesa", b2cResp.ResponseCode)
 	}
 
 	rawJSON, _ := json.Marshal(b2cResp)
@@ -602,6 +675,7 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 		Message:       b2cResp.ResponseDescription,
 		TransactionID: b2cResp.ConversationID,
 		Status:        status,
+		ErrorCode:     errorCode,
 		Raw:           rawJSON,
 		Metadata: map[string]any{
 			"conversationID":           b2cResp.ConversationID,
@@ -609,4 +683,14 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 			"responseCode":             b2cResp.ResponseCode,
 		},
 	}, nil
+}
+
+func validateCallbackURLs(resultURL, timeoutURL, op string) error {
+	if strings.TrimSpace(resultURL) == "" {
+		return fmt.Errorf("mpesa: result URL is required for %s", op)
+	}
+	if strings.TrimSpace(timeoutURL) == "" {
+		return fmt.Errorf("mpesa: queue timeout URL is required for %s", op)
+	}
+	return nil
 }

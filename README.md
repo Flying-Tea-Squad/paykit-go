@@ -23,6 +23,7 @@
 - [Architecture and Packages](#architecture-and-packages)
 - [Development and Contributing](#development-and-contributing)
 - [License](#license)
+- [Contributors](#contributors)
 
 ---
 
@@ -244,3 +245,15 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and notable changes.
 ## License
 
 Released under the [MIT License](LICENSE).
+
+---
+
+## Contributors
+
+This project was made possible by the contributions of:
+
+<a href="https://github.com/Flying-Tea-Squad/paykit-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Flying-Tea-Squad/paykit-go" alt="Project Contributors" />
+</a>
+
+[Back to the top &uparrow;](#table-of-contents)

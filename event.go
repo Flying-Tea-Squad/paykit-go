@@ -75,6 +75,10 @@ type Event struct {
 	// Status is the normalized transaction state associated with this event.
 	Status TransactionStatus `json:"status,omitempty"`
 
+	// ErrorCode holds the standardized PayKit error code when the event represents
+	// a failed, cancelled, or timed-out transaction. Empty on success.
+	ErrorCode string `json:"error_code,omitempty"`
+
 	// Raw holds the unparsed incoming callback body for auditing and signature replay.
 	Raw json.RawMessage `json:"raw,omitempty"`
 

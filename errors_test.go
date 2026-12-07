@@ -14,6 +14,18 @@ func TestMapGatewayErrorCode(t *testing.T) {
 		expected string
 	}{
 		{
+			name:     "Provider-specific lookup for insufficient funds",
+			provider: "mpesa",
+			code:     "1",
+			expected: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:     "Provider-specific lookup for transaction expired timeout",
+			provider: "mpesa",
+			code:     "1019",
+			expected: paykit.ErrTimeout,
+		},
+		{
 			name:     "Provider-specific lookup for user cancellation",
 			provider: "mpesa",
 			code:     "1032",
