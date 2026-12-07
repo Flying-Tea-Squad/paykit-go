@@ -388,6 +388,50 @@ func TestGateway_CheckBalance(t *testing.T) {
 			wantResponseCode:   "0",
 		},
 		{
+			name: "trims whitespace around metadata overrides",
+			cfg: Config{
+				BusinessShortCode:  "600000",
+				InitiatorName:      "cfg_initiator",
+				SecurityCredential: "cfg_cred",
+				ResultURL:          "https://example.com/result",
+				QueueTimeOutURL:    "https://example.com/timeout",
+			},
+			req: &paykit.BalanceRequest{
+				Currency: "KES",
+				Metadata: map[string]string{
+					"initiator":           "  meta_initiator  ",
+					"security_credential": " meta_cred ",
+					"party_a":             "\t600888\n",
+					"identifier_type":     " 2 ",
+					"result_url":          " https://trimmed.example.com/result ",
+					"queue_timeout_url":   " https://trimmed.example.com/timeout ",
+					"remarks":             "  Trimmed remarks  ",
+				},
+			},
+			serverStatus: http.StatusOK,
+			serverBody: `{
+				"OriginatorConversationID": "ORIG_GW_004",
+				"ConversationID": "AG_GW_004",
+				"ResponseCode": "0",
+				"ResponseDescription": "Accepted"
+			}`,
+			wantSent: BalanceRequest{
+				Initiator:          "meta_initiator",
+				SecurityCredential: "meta_cred",
+				CommandID:          "AccountBalance",
+				PartyA:             "600888",
+				IdentifierType:     "2",
+				Remarks:            "Trimmed remarks",
+				ResultURL:          "https://trimmed.example.com/result",
+				QueueTimeOutURL:    "https://trimmed.example.com/timeout",
+			},
+			wantSuccess:        true,
+			wantMessage:        "Accepted",
+			wantConversationID: "AG_GW_004",
+			wantOrigConvID:     "ORIG_GW_004",
+			wantResponseCode:   "0",
+		},
+		{
 			name: "non-zero ResponseCode returns Success false without error",
 			cfg: Config{
 				BusinessShortCode:  "600000",
