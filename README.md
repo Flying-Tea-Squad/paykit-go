@@ -253,7 +253,7 @@ Released under the [MIT License](LICENSE).
 This project was made possible by the contributions of:
 
 <a href="https://github.com/Flying-Tea-Squad/paykit-go/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Flying-Tea-Squad/paykit-go" />
+  <img src="https://contrib.rocks/image?repo=Flying-Tea-Squad/paykit-go" alt="Project Contributors" />
 </a>
 
 [Back to the top &uparrow;](#table-of-contents)
