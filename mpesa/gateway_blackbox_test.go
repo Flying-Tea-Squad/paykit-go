@@ -80,8 +80,6 @@ func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
 		QueueTimeOutURL:    "https://example.com/mpesa-timeout",
 		InitiatorName:      "operator",
 		SecurityCredential: "encrypted-password",
-		ResultURL:          "https://example.com/result",
-		QueueTimeOutURL:    "https://example.com/timeout",
 		HTTPClient: paykit.NewHTTPClient(paykit.HTTPClientConfig{
 			IdempotencyPolicy: paykit.IdempotencyPolicyAutoGenerate,
 		}),
