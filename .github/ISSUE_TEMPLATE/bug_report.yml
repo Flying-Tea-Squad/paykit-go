@@ -21,6 +21,7 @@ body:
         - webhook
         - bogus
         - driver
+        - telco
         - other
     validations:
       required: true
