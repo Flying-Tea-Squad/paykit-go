@@ -650,7 +650,7 @@ func TestWebhookEdgeCases(t *testing.T) {
 				t.Errorf("mpesa.New() with invalid CIDR %q: expected error, got nil", badCIDR)
 			}
 
-			client := mpesa.NewMpesaClient("https://sandbox.safaricom.co.ke", paykit.NewHTTPClient(paykit.HTTPClientConfig{}), "p", nil)
+			client := mpesa.NewClient("https://sandbox.safaricom.co.ke", paykit.NewHTTPClient(paykit.HTTPClientConfig{}), "p", nil)
 			if _, err := mpesa.NewWithClient(client, mpesa.Config{
 				BusinessShortCode: "174379",
 				AllowedCIDRs:      []string{badCIDR},

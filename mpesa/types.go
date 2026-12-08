@@ -90,11 +90,6 @@ type C2BSimulateRequest struct {
 	BillRefNumber  string `json:"BillRefNumber"`
 }
 
-// CB2SimulateRequest is a backward-compatible alias for C2BSimulateRequest.
-//
-// Deprecated: CB2SimulateRequest is a deprecated alias for C2BSimulateRequest. Use C2BSimulateRequest instead.
-type CB2SimulateRequest = C2BSimulateRequest
-
 // C2BSimulateResponse represents the response returned by the Daraja C2B sandbox simulation endpoint.
 type C2BSimulateResponse struct {
 	OriginatorConversationID string `json:"OriginatorConversationID"`

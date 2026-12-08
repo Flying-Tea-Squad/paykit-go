@@ -301,7 +301,7 @@ func TestNewMpesaClient_DefaultHTTPClientOptionalIdempotency(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewMpesaClient(server.URL, nil, "test-passkey", fakeTokenProvider{})
+	client := NewClient(server.URL, nil, "test-passkey", fakeTokenProvider{})
 	if client.httpClient == nil {
 		t.Fatal("expected non-nil default httpClient")
 	}

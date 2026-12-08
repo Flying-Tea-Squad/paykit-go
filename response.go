@@ -145,15 +145,3 @@ type BalanceResponse struct {
 	// Metadata holds auxiliary balance properties.
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
-
-// Response represents the legacy standardized response.
-// Deprecated: Prefer operation-specific responses such as [ChargeResponse] or [DisbursementResponse].
-type Response struct {
-	Success       bool            `json:"success"`
-	Message       string          `json:"message,omitempty"`
-	TransactionID string          `json:"transaction_id,omitempty"`
-	Authorization string          `json:"authorization,omitempty"`
-	Raw           json.RawMessage `json:"raw,omitempty"`
-	ErrorCode     string          `json:"error_code,omitempty"`
-	Metadata      map[string]any  `json:"metadata,omitempty"`
-}
