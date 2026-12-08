@@ -70,7 +70,80 @@ var gatewayErrorMap = map[string]map[string]string{
 		"SFC_IC_0000006": ErrDailyLimitExceeded,
 		"SFC_IC_0000003": ErrInvalidShortCode,
 	},
-	"airtel":  {},
+	"airtel": {
+		// Envelope / generic API codes
+		"400": ErrProcessingError,
+		"401": ErrAuthFailed,
+		"403": ErrAuthFailed,
+		"404": ErrProcessingError,
+		"408": ErrTimeout,
+		"409": ErrDuplicate,
+		"429": ErrDailyLimitExceeded,
+		"500": ErrProcessingError,
+		"503": ErrTimeout,
+		// Airtel Money transaction / business codes (DP/ESB and common OpenAPI variants)
+		"DP00800001000": ErrProcessingError,
+		"DP00800001001": ErrInsufficientFunds,
+		"DP00800001002": ErrProcessingError,
+		"DP00800001003": ErrInvalidPhoneNumber,
+		"DP00800001004": ErrInvalidPhoneNumber,
+		"DP00800001005": ErrDailyLimitExceeded,
+		"DP00800001006": ErrTimeout,
+		"DP00800001007": ErrUserCancelled,
+		"DP00800001008": ErrDuplicate,
+		"DP00800001009": ErrAuthFailed,
+		"DP00800001010": ErrPinTimeout,
+		"DP00800001012": ErrInvalidShortCode,
+		"DP00800001013": ErrProcessingError,
+		"DP00800001024": ErrProcessingError,
+		"DP00900001001": ErrProcessingError,
+		"DP00900001003": ErrInvalidPhoneNumber,
+		"DP00900001004": ErrInsufficientFunds,
+		"DP00900001007": ErrUserCancelled,
+		"DP00900001008": ErrTimeout,
+		"DP00900001009": ErrDuplicate,
+		"DP00900001010": ErrPinTimeout,
+		"ESB000001":     ErrProcessingError,
+		"ESB000004":     ErrAuthFailed,
+		"ESB000008":     ErrInvalidPhoneNumber,
+		"ESB000011":     ErrProcessingError,
+		"ESB000014":     ErrDuplicate,
+		"ESB000033":     ErrTimeout,
+		"ESB000034":     ErrInsufficientFunds,
+		"ESB000035":     ErrDailyLimitExceeded,
+		"ESB000036":     ErrUserCancelled,
+		"ESB000039":     ErrPinTimeout,
+		"ESB000041":     ErrInvalidPhoneNumber,
+		"ESB000045":     ErrProcessingError,
+		// Status/semantic aliases that may appear as codes
+		"INSUFFICIENT_FUNDS":    ErrInsufficientFunds,
+		"INSUFFICIENT_BALANCE":  ErrInsufficientFunds,
+		"INVALID_MSISDN":        ErrInvalidPhoneNumber,
+		"INVALID_PHONE":         ErrInvalidPhoneNumber,
+		"MSISDN_INVALID":        ErrInvalidPhoneNumber,
+		"AUTH_FAILED":           ErrAuthFailed,
+		"UNAUTHORIZED":          ErrAuthFailed,
+		"FORBIDDEN":             ErrAuthFailed,
+		"DUPLICATE":             ErrDuplicate,
+		"DUPLICATE_TRANSACTION": ErrDuplicate,
+		"ALREADY_PROCESSED":     ErrDuplicate,
+		"TIMEOUT":               ErrTimeout,
+		"EXPIRED":               ErrTimeout,
+		"TRANSACTION_EXPIRED":   ErrTimeout,
+		"USER_CANCELLED":        ErrUserCancelled,
+		"CANCELLED":             ErrUserCancelled,
+		"CANCELED":              ErrUserCancelled,
+		"PIN_TIMEOUT":           ErrPinTimeout,
+		"WRONG_PIN":             ErrPinTimeout,
+		"INVALID_PIN":           ErrPinTimeout,
+		"LIMIT_EXCEEDED":        ErrDailyLimitExceeded,
+		"DAILY_LIMIT_EXCEEDED":  ErrDailyLimitExceeded,
+		"INVALID_SHORTCODE":     ErrInvalidShortCode,
+		// Airtel transaction status outcomes when surfaced as codes
+		"TF":  ErrProcessingError,
+		"TA":  ErrProcessingError,
+		"TIP": ErrTimeout,
+	},
 	"pesapal": {},
 	"default": {
 		"INVALID_PHONE":      ErrInvalidPhoneNumber,
@@ -93,16 +166,28 @@ var gatewayErrorMap = map[string]map[string]string{
 // ErrProcessingError is returned.
 func MapGatewayErrorCode(provider, code string) string {
 	normalizedProvider := strings.ToLower(strings.TrimSpace(provider))
+	normalizedCode := strings.TrimSpace(code)
+	upperCode := strings.ToUpper(normalizedCode)
 
 	if providerMap, ok := gatewayErrorMap[normalizedProvider]; ok {
-		if standardized, ok := providerMap[code]; ok {
+		if standardized, ok := providerMap[normalizedCode]; ok {
 			return standardized
+		}
+		if upperCode != normalizedCode {
+			if standardized, ok := providerMap[upperCode]; ok {
+				return standardized
+			}
 		}
 	}
 
 	if defaultMap, ok := gatewayErrorMap["default"]; ok {
-		if standardized, ok := defaultMap[code]; ok {
+		if standardized, ok := defaultMap[normalizedCode]; ok {
 			return standardized
+		}
+		if upperCode != normalizedCode {
+			if standardized, ok := defaultMap[upperCode]; ok {
+				return standardized
+			}
 		}
 	}
 
