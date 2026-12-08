@@ -3,6 +3,7 @@ go = "1.25"
 golangci-lint = "2.12"
 "go:golang.org/x/tools/cmd/goimports" = { version = "v0.48", depends = "go" }
 prettier = "3.9"
+python = "3"
 shellcheck = "0.11"
 shfmt = "3.13"
 
@@ -127,3 +128,23 @@ run = """
 mise run lint
 mise run ci
 """
+
+[tasks."docs:airtel"]
+description = "Download official Airtel Developer Portal documentation offline"
+run = '''
+if [ ! -d scripts/airtel-docs/.venv ]; then
+  python3 -m venv scripts/airtel-docs/.venv
+  scripts/airtel-docs/.venv/bin/pip install -q -r scripts/airtel-docs/requirements.txt
+fi
+scripts/airtel-docs/.venv/bin/python scripts/airtel-docs/cli.py "$@"
+'''
+
+[tasks."docs:airtel:test"]
+description = "Run unit tests for the Airtel docs downloader"
+run = '''
+if [ ! -d scripts/airtel-docs/.venv ]; then
+  python3 -m venv scripts/airtel-docs/.venv
+  scripts/airtel-docs/.venv/bin/pip install -q -r scripts/airtel-docs/requirements.txt
+fi
+scripts/airtel-docs/.venv/bin/python -m unittest discover -s scripts/airtel-docs -v
+'''
