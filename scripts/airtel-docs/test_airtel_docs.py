@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 # Allow running via `python3 -m unittest discover -s scripts/airtel-docs`.
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from browser import BrowserSpec, map_os_browser_to_spec, resolve_browser_spec
+import bootstrap
+import browser as browser_mod
+import cli as cli_mod
+from browser import BrowserSpec, launch_browser, map_os_browser_to_spec, resolve_browser_spec
 from markdown import (
     DocSection,
     html_to_markdown,
@@ -22,6 +27,14 @@ from markdown import (
     slugify,
     write_index_from_directory,
     write_section_file,
+)
+from portal import (
+    PortalSessionCapture,
+    SidebarItem,
+    _build_doc_api_urls,
+    _clean_sidebar_label,
+    discover_sidebar_items,
+    fetch_all_sections,
 )
 
 
@@ -61,6 +74,62 @@ class TestBrowserResolution(unittest.TestCase):
     def test_resolve_invalid_browser_raises(self) -> None:
         with self.assertRaises(ValueError):
             resolve_browser_spec("opera")
+
+    def test_resolve_auto_browser_per_os(self) -> None:
+        with mock.patch.object(browser_mod.platform, "system", return_value="Linux"), mock.patch.object(
+            browser_mod, "_detect_linux_default", return_value="firefox.desktop"
+        ):
+            self.assertEqual(resolve_browser_spec("auto"), BrowserSpec(engine="firefox"))
+
+        with mock.patch.object(browser_mod.platform, "system", return_value="Darwin"), mock.patch.object(
+            browser_mod, "_detect_macos_default", return_value="safari"
+        ):
+            self.assertEqual(resolve_browser_spec("auto"), BrowserSpec(engine="webkit"))
+
+        with mock.patch.object(browser_mod.platform, "system", return_value="Windows"), mock.patch.object(
+            browser_mod, "_detect_windows_default", return_value="msedgehtm"
+        ):
+            self.assertEqual(
+                resolve_browser_spec("auto"),
+                BrowserSpec(engine="chromium", channel="msedge"),
+            )
+            self.assertEqual(
+                resolve_browser_spec("auto", channel="chrome"),
+                BrowserSpec(engine="chromium", channel="chrome"),
+            )
+
+    def test_launch_browser_fallback_order(self) -> None:
+        pw = mock.MagicMock()
+        sentinel_browser = object()
+        calls: list[tuple[str, dict]] = []
+
+        def _firefox_launch(**kwargs):
+            calls.append(("firefox", kwargs))
+            raise RuntimeError("firefox missing")
+
+        def _chromium_launch(**kwargs):
+            calls.append(("chromium", kwargs))
+            if kwargs.get("channel") == "chrome":
+                raise RuntimeError("chrome missing")
+            return sentinel_browser
+
+        pw.firefox.launch.side_effect = _firefox_launch
+        pw.chromium.launch.side_effect = _chromium_launch
+
+        with mock.patch.object(
+            browser_mod, "resolve_browser_spec", return_value=BrowserSpec(engine="firefox")
+        ):
+            launched = launch_browser(pw, browser="auto")
+
+        self.assertIs(launched, sentinel_browser)
+        self.assertEqual(
+            calls,
+            [
+                ("firefox", {"headless": False}),
+                ("chromium", {"headless": False, "channel": "chrome"}),
+                ("chromium", {"headless": False, "channel": "msedge"}),
+            ],
+        )
 
 
 class TestMarkdownRendering(unittest.TestCase):
@@ -140,14 +209,18 @@ class TestMarkdownRendering(unittest.TestCase):
     def test_write_index_from_directory_preserves_existing_sections(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
+            (out / "INDEX.md").write_text("# Old Index\n", encoding="utf-8")
             (out / "authorization.md").write_text("# Authorization\n", encoding="utf-8")
             (out / "kyc.md").write_text("# KYC\n", encoding="utf-8")
+            (out / "custom-guide.md").write_text("No heading here.\n", encoding="utf-8")
             index_path = write_index_from_directory(
                 out, portal_url="https://developers.airtelkenya.com/", country="KE"
             )
             content = index_path.read_text(encoding="utf-8")
             self.assertIn("[Authorization](./authorization.md)", content)
             self.assertIn("[KYC](./kyc.md)", content)
+            self.assertIn("[custom-guide](./custom-guide.md)", content)
+            self.assertNotIn("INDEX.md", content)
 
     def test_render_section_from_api_payload(self) -> None:
         payload = {
@@ -335,6 +408,224 @@ class TestMarkdownRendering(unittest.TestCase):
         self.assertIn("| Country | Currency Code |", md)
         self.assertIn("| KENYA | KES |", md)
         self.assertNotIn("Action", md)
+
+
+class TestPortalHelpers(unittest.TestCase):
+    def test_session_capture_request_and_response(self) -> None:
+        capture = PortalSessionCapture()
+
+        req = mock.MagicMock()
+        req.url = "https://developers.airtelkenya.com/portal-bff/v1/products"
+        req.headers = {"authorization": "Bearer tok123", "x-country": "UG"}
+        capture._on_request(req)
+        self.assertEqual(capture.auth_header, "Bearer tok123")
+        self.assertEqual(capture.country_header, "UG")
+
+        resp = mock.MagicMock()
+        resp.url = "https://developers.airtelkenya.com/portal-bff/v1/products"
+        resp.status = 200
+        resp.headers = {"content-type": "application/json; charset=utf-8"}
+        resp.json.return_value = {
+            "data": [
+                {"id": 42, "name": "Collection-APIs", "version": "2.0"},
+                {"product_id": "99", "product_name": "KYC", "latest_version": "1.1"},
+            ]
+        }
+        capture._on_response(resp)
+        self.assertEqual(
+            capture.products_by_name["collection-apis"],
+            {"id": "42", "name": "Collection-APIs", "version": "2.0"},
+        )
+        self.assertEqual(
+            capture.products_by_name["kyc"],
+            {"id": "99", "name": "KYC", "version": "1.1"},
+        )
+
+    def test_clean_sidebar_label(self) -> None:
+        self.assertEqual(_clean_sidebar_label("expand_more\nCollection-APIs\nkeyboard_arrow_down"), "Collection-APIs")
+        self.assertEqual(_clean_sidebar_label("  Authorization  "), "Authorization")
+
+    def test_discover_sidebar_items_dedupes_and_filters(self) -> None:
+        capture = PortalSessionCapture(
+            products_by_name={
+                "authorization": {"id": "10", "name": "Authorization", "version": "1.0"},
+                "kyc": {"id": "11", "name": "KYC", "version": "2.0"},
+            }
+        )
+        labels = ["expand_more\nAuthorization", "Authorization", "KYC", "   "]
+        links = mock.MagicMock()
+        links.count.return_value = len(labels)
+        links.nth.side_effect = lambda idx: mock.MagicMock(
+            inner_text=mock.MagicMock(return_value=labels[idx])
+        )
+        page = mock.MagicMock()
+        page.locator.return_value = links
+
+        all_items = discover_sidebar_items(page, capture)
+        self.assertEqual([i.title for i in all_items], ["Authorization", "KYC"])
+        self.assertEqual(all_items[0].product_id, "10")
+        self.assertEqual(all_items[1].version, "2.0")
+
+        filtered = discover_sidebar_items(page, capture, section_filters=["kyc"])
+        self.assertEqual([i.title for i in filtered], ["KYC"])
+
+    def test_build_doc_api_urls(self) -> None:
+        item = SidebarItem(group="", title="Collection APIs", index=0, product_id="42", version="1.0")
+        urls = _build_doc_api_urls("https://developers.airtelkenya.com", item)
+        self.assertEqual(
+            urls,
+            [
+                "https://developers.airtelkenya.com/portal-bff/v1/product-documentation?product_id=42&version=1.0&type=JSON",
+                "https://developers.airtelkenya.com/portal-bff/v1/product-documentation?name=Collection%20APIs&version=1.0&type=JSON",
+            ],
+        )
+
+    def test_fetch_all_sections_null_data_slug_dedupe_and_dom_fallback(self) -> None:
+        capture = PortalSessionCapture(auth_header="Bearer tok", country_header="KE")
+        items = [
+            SidebarItem(group="", title="Auth", index=0, product_id="1", version="1.0"),
+            SidebarItem(group="", title="Auth", index=1, product_id="2", version="1.0"),
+            SidebarItem(group="", title="Fallback", index=2, product_id="3", version="1.0"),
+            SidebarItem(group="", title="TotalFail", index=3, product_id="4", version="1.0"),
+        ]
+        page = mock.MagicMock()
+        page.url = "https://developers.airtelkenya.com/documentation/getting-started/1.0"
+        page.evaluate.return_value = [
+            {
+                "task": {"title": "Auth", "group": "", "version": "1.0"},
+                "result": {"ok": True, "url": "https://example/1", "body": {"data": None}},
+            },
+            {
+                "task": {"title": "Auth", "group": "", "version": "1.0"},
+                "result": {
+                    "ok": True,
+                    "url": "https://example/2",
+                    "body": {"data": {"data": {"apis": [{"name": "Token"}]}}},
+                },
+            },
+            {
+                "task": {"title": "Fallback", "group": "", "version": "1.0"},
+                "result": {"ok": False, "status": 500, "error": "HTTP 500"},
+            },
+            {
+                "task": {"title": "TotalFail", "group": "", "version": "1.0"},
+                "result": {"ok": False, "status": 500, "error": "HTTP 500"},
+            },
+        ]
+
+        # First DOM fallback succeeds, second returns empty string.
+        with mock.patch("portal._extract_dom_fallback", side_effect=["<p>Fallback HTML content here</p>", ""]):
+            sections = fetch_all_sections(page, items=items, capture=capture)
+
+        self.assertEqual([s.slug for s in sections], ["auth", "auth-2", "fallback"])
+        self.assertEqual(sections[0].api_payload, {"data": None})
+        self.assertEqual(sections[2].body_html, "<p>Fallback HTML content here</p>")
+
+
+class TestCLI(unittest.TestCase):
+    def test_build_parser_defaults_and_sections(self) -> None:
+        parser = cli_mod.build_parser()
+        args = parser.parse_args(["--section", "Auth", "--section", "KYC", "--concurrency", "2"])
+        self.assertEqual(args.browser, "auto")
+        self.assertEqual(args.country, "")
+        self.assertEqual(args.section, ["Auth", "KYC"])
+        self.assertEqual(args.concurrency, 2)
+
+    def test_main_returns_nonzero_when_no_sections_downloaded(self) -> None:
+        fake_pw = mock.MagicMock()
+        fake_browser = mock.MagicMock()
+        fake_context = mock.MagicMock()
+        fake_page = mock.MagicMock()
+        fake_browser.new_context.return_value = fake_context
+        fake_context.new_page.return_value = fake_page
+
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = fake_pw
+        cm.__exit__.return_value = False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
+                cli_mod, "launch_browser", return_value=fake_browser
+            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
+                cli_mod, "wait_for_manual_login", return_value=fake_page
+            ), mock.patch.object(
+                cli_mod,
+                "discover_sidebar_items",
+                return_value=[SidebarItem(group="", title="Auth", index=0)],
+            ), mock.patch.object(
+                cli_mod, "fetch_all_sections", return_value=[]
+            ):
+                rc = cli_mod.main(["--output", str(out_dir)])
+
+            self.assertEqual(rc, 1)
+            self.assertFalse((out_dir / "INDEX.md").exists())
+            fake_browser.close.assert_called_once()
+
+
+class TestBootstrap(unittest.TestCase):
+    def test_get_venv_python_paths(self) -> None:
+        venv_dir = Path("/tmp/example/.venv")
+        self.assertEqual(
+            bootstrap.get_venv_python(venv_dir, is_windows=False),
+            venv_dir / "bin" / "python",
+        )
+        self.assertEqual(
+            bootstrap.get_venv_python(venv_dir, is_windows=True),
+            venv_dir / "Scripts" / "python.exe",
+        )
+
+    def test_ensure_venv_syncs_requirements_and_browser_stamps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script_dir = Path(tmp)
+            req_file = script_dir / "requirements.txt"
+            req_file.write_text("beautifulsoup4>=4.12.0,<5.0.0\n", encoding="utf-8")
+
+            def _fake_create(venv_dir: Path, with_pip: bool = True) -> None:
+                py = bootstrap.get_venv_python(venv_dir)
+                py.parent.mkdir(parents=True, exist_ok=True)
+                py.write_text("", encoding="utf-8")
+
+            with mock.patch.object(bootstrap.venv, "create", side_effect=_fake_create), mock.patch.object(
+                bootstrap.subprocess, "run"
+            ) as run_mock:
+                bootstrap.ensure_venv(script_dir, install_browser=False)
+                self.assertEqual(run_mock.call_count, 1)
+                self.assertIn("pip", run_mock.call_args[0][0])
+
+                # Second call with unchanged requirements.txt does nothing.
+                bootstrap.ensure_venv(script_dir, install_browser=False)
+                self.assertEqual(run_mock.call_count, 1)
+
+                # Requesting browser runs playwright install chromium once.
+                bootstrap.ensure_venv(script_dir, install_browser=True)
+                self.assertEqual(run_mock.call_count, 2)
+                self.assertIn("playwright", run_mock.call_args[0][0])
+
+                # Updating requirements.txt re-syncs pip.
+                req_file.write_text("beautifulsoup4>=4.12.1,<5.0.0\n", encoding="utf-8")
+                bootstrap.ensure_venv(script_dir, install_browser=False)
+                self.assertEqual(run_mock.call_count, 3)
+
+    def test_ensure_venv_cleans_up_on_initial_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script_dir = Path(tmp)
+            (script_dir / "requirements.txt").write_text("playwright>=1.49.0,<2.0.0\n", encoding="utf-8")
+
+            def _fake_create(venv_dir: Path, with_pip: bool = True) -> None:
+                py = bootstrap.get_venv_python(venv_dir)
+                py.parent.mkdir(parents=True, exist_ok=True)
+                py.write_text("", encoding="utf-8")
+
+            with mock.patch.object(bootstrap.venv, "create", side_effect=_fake_create), mock.patch.object(
+                bootstrap.subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(1, ["pip"]),
+            ):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    bootstrap.ensure_venv(script_dir, install_browser=False)
+
+            self.assertFalse((script_dir / ".venv").exists())
 
 
 if __name__ == "__main__":

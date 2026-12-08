@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             browser=args.browser,
             channel=args.channel,
         )
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        context = browser.new_context(no_viewport=True)
         install_login_helpers(context)
         page = context.new_page()
         capture = PortalSessionCapture()
@@ -167,6 +167,10 @@ def main(argv: list[str] | None = None) -> int:
                 retries=args.retries,
                 debug_dir=args.debug_dir,
             )
+
+            if not sections:
+                logger.error("Failed to download any documentation sections.")
+                return 1
 
             written: list[tuple] = []
             for section in sections:

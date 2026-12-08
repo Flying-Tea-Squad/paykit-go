@@ -401,13 +401,11 @@ def fetch_all_sections(
     def _on_progress(title: str, ok: bool, detail: str) -> None:
         nonlocal completed_count
         completed_count += 1
-        pct = int((completed_count / total_count) * 100) if total_count else 100
         status = "ok" if ok else "warn"
         logger.info(
-            "[%d/%d] (%3d%%) [%s] %s — %s",
+            "[%d/%d] [%s] %s — %s",
             completed_count,
             total_count,
-            pct,
             status,
             title,
             detail,
@@ -422,6 +420,7 @@ def fetch_all_sections(
     results: list[dict[str, Any]] = page.evaluate(
         """async ({ tasks, authHeader, country, concurrency, paceMs, maxRetries, origin }) => {
             let currentAuth = authHeader;
+            let refreshPromise = null;
             let nextSlotTime = Date.now();
 
             async function waitSlot() {
@@ -434,42 +433,55 @@ def fetch_all_sections(
                 }
             }
 
-            async function tryRefreshToken() {
-                try {
-                    const res = await fetch(`${origin}/portal-bff/v1/users/refreshToken`, {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: {
-                            'Accept': 'application/json, text/plain, */*',
-                            'x-country': country,
-                        },
-                    });
-                    if (!res.ok) return false;
-                    const data = await res.json();
-                    const newToken =
-                        data?.data?.access_token ||
-                        data?.access_token ||
-                        data?.token ||
-                        '';
-                    if (newToken) {
-                        currentAuth = `Bearer ${newToken}`;
-                        return true;
-                    }
-                } catch (_) {}
-                return false;
+            async function tryRefreshToken(failedAuth) {
+                if (currentAuth && currentAuth !== failedAuth) {
+                    return true;
+                }
+                if (refreshPromise) {
+                    return await refreshPromise;
+                }
+                refreshPromise = (async () => {
+                    try {
+                        const res = await fetch(`${origin}/portal-bff/v1/users/refreshToken`, {
+                            method: 'POST',
+                            credentials: 'include',
+                            headers: {
+                                'Accept': 'application/json, text/plain, */*',
+                                'x-country': country,
+                            },
+                        });
+                        if (!res.ok) return false;
+                        const data = await res.json();
+                        const newToken =
+                            data?.data?.access_token ||
+                            data?.access_token ||
+                            data?.token ||
+                            '';
+                        if (newToken) {
+                            currentAuth = `Bearer ${newToken}`;
+                            return true;
+                        }
+                    } catch (_) {}
+                    return false;
+                })().finally(() => {
+                    refreshPromise = null;
+                });
+                return await refreshPromise;
             }
 
             async function fetchWithRetry(url) {
                 let lastErr = '';
+                let authRefreshed = false;
                 for (let attempt = 1; attempt <= maxRetries; attempt++) {
                     await waitSlot();
                     try {
+                        const requestAuth = currentAuth;
                         const headers = {
                             'Accept': 'application/json, text/plain, */*',
                             'x-country': country,
                         };
-                        if (currentAuth) {
-                            headers['Authorization'] = currentAuth;
+                        if (requestAuth) {
+                            headers['Authorization'] = requestAuth;
                         }
                         const res = await fetch(url, {
                             method: 'GET',
@@ -477,9 +489,13 @@ def fetch_all_sections(
                             headers,
                         });
                         if (res.status === 401) {
-                            const refreshed = await tryRefreshToken();
-                            if (refreshed) {
-                                continue;
+                            if (!authRefreshed) {
+                                const refreshed = await tryRefreshToken(requestAuth);
+                                if (refreshed) {
+                                    authRefreshed = true;
+                                    attempt--;
+                                    continue;
+                                }
                             }
                             return { ok: false, status: 401, error: 'Unauthorized (401)' };
                         }
@@ -569,7 +585,8 @@ def fetch_all_sections(
 
         if res.get("ok") and isinstance(res.get("body"), dict):
             payload = res["body"]
-            inner = payload.get("data", {}).get("data", {})
+            data_env = payload.get("data")
+            inner = data_env.get("data", {}) if isinstance(data_env, dict) else {}
             api_count = len(inner.get("apis") or []) if isinstance(inner, dict) else 0
             html_count = len(inner.get("html") or []) if isinstance(inner, dict) else 0
             logger.info(
