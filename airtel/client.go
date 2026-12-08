@@ -49,6 +49,10 @@ type Config struct {
 	// Currency is the ISO 4217 currency code sent in the X-Currency header (defaults to "KES").
 	Currency string
 
+	// DisbursementPIN is the Airtel disbursement PIN used for B2C payouts.
+	// It can be overridden per request via DisbursementRequest.Metadata["pin"].
+	DisbursementPIN string
+
 	// Environment specifies whether to use sandbox or live endpoints (defaults to EnvironmentSandbox).
 	Environment Environment
 
