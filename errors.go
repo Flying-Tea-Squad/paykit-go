@@ -82,39 +82,50 @@ var gatewayErrorMap = map[string]map[string]string{
 		"500": ErrProcessingError,
 		"503": ErrTimeout,
 		// Airtel Money transaction / business codes (DP/ESB and common OpenAPI variants)
-		"DP00800001000": ErrProcessingError,
-		"DP00800001001": ErrInsufficientFunds,
-		"DP00800001002": ErrProcessingError,
-		"DP00800001003": ErrInvalidPhoneNumber,
-		"DP00800001004": ErrInvalidPhoneNumber,
-		"DP00800001005": ErrDailyLimitExceeded,
-		"DP00800001006": ErrTimeout,
-		"DP00800001007": ErrUserCancelled,
-		"DP00800001008": ErrDuplicate,
+		// Collection codes (DP008...)
+		"DP00800001000": ErrProcessingError, // Ambiguous / still processing (not a success code)
+		// DP00800001001 is Success per Airtel spec; intentionally absent from the error map.
+		"DP00800001002": ErrPinTimeout,         // Incorrect Pin
+		"DP00800001003": ErrDailyLimitExceeded, // Withdrawal amount limit exceeded
+		"DP00800001004": ErrProcessingError,    // Invalid Amount
+		"DP00800001005": ErrProcessingError,    // Transaction ID invalid / user didn't enter pin
+		"DP00800001006": ErrProcessingError,    // In process
+		"DP00800001007": ErrInsufficientFunds,  // Not enough balance
+		"DP00800001008": ErrProcessingError,    // Refused
 		"DP00800001009": ErrAuthFailed,
-		"DP00800001010": ErrPinTimeout,
+		"DP00800001010": ErrProcessingError, // Transaction not permitted to Payee
 		"DP00800001012": ErrInvalidShortCode,
 		"DP00800001013": ErrProcessingError,
-		"DP00800001024": ErrProcessingError,
-		"DP00900001001": ErrProcessingError,
-		"DP00900001003": ErrInvalidPhoneNumber,
-		"DP00900001004": ErrInsufficientFunds,
-		"DP00900001007": ErrUserCancelled,
+		"DP00800001024": ErrTimeout, // Transaction Timed Out
+		// Disbursement codes (DP009...)
+		// DP00900001001 is Success per Airtel spec; intentionally absent from the error map.
+		"DP00900001003": ErrDailyLimitExceeded, // Maximum transaction limit reached
+		"DP00900001004": ErrProcessingError,    // Invalid Amount
+		"DP00900001007": ErrInsufficientFunds,  // Insufficient Funds
 		"DP00900001008": ErrTimeout,
-		"DP00900001009": ErrDuplicate,
-		"DP00900001010": ErrPinTimeout,
-		"ESB000001":     ErrProcessingError,
-		"ESB000004":     ErrAuthFailed,
-		"ESB000008":     ErrInvalidPhoneNumber,
-		"ESB000011":     ErrProcessingError,
-		"ESB000014":     ErrDuplicate,
-		"ESB000033":     ErrTimeout,
-		"ESB000034":     ErrInsufficientFunds,
-		"ESB000035":     ErrDailyLimitExceeded,
-		"ESB000036":     ErrUserCancelled,
-		"ESB000039":     ErrPinTimeout,
-		"ESB000041":     ErrInvalidPhoneNumber,
-		"ESB000045":     ErrProcessingError,
+		"DP00900001009": ErrProcessingError,    // Invalid Initiatee
+		"DP00900001010": ErrProcessingError,    // User not allowed
+		"DP00900001012": ErrInvalidPhoneNumber, // Invalid mobile number
+		"DP00900001014": ErrTimeout,            // Transaction Timed Out
+		"DP00900001017": ErrDuplicate,          // Duplicate Transaction Id
+		// ESB / common OpenAPI codes
+		"ESB000001": ErrProcessingError,
+		"ESB000004": ErrAuthFailed,
+		"ESB000008": ErrInvalidPhoneNumber,
+		"ESB000011": ErrProcessingError,
+		"ESB000014": ErrDuplicate,
+		"ESB000033": ErrInvalidPhoneNumber, // Invalid MSISDN Length
+		"ESB000034": ErrInsufficientFunds,  // Invalid Country Name
+		"ESB000035": ErrProcessingError,    // Invalid Currency Code
+		"ESB000036": ErrInvalidPhoneNumber, // Invalid MSISDN Length / doesn't start with 0
+		"ESB000039": ErrProcessingError,    // Vendor not configured for country
+		"ESB000041": ErrDuplicate,          // External Transaction ID already exists
+		"ESB000045": ErrProcessingError,
+		// Common ROUTER codes
+		"ROUTER007": ErrAuthFailed,
+		"ROUTER115": ErrPinTimeout,
+		"ROUTER116": ErrPinTimeout,
+		"ROUTER117": ErrTimeout,
 		// Status/semantic aliases that may appear as codes
 		"INSUFFICIENT_FUNDS":    ErrInsufficientFunds,
 		"INSUFFICIENT_BALANCE":  ErrInsufficientFunds,
