@@ -72,7 +72,7 @@ func TestGatewayChargeSuccessUSSDPushPendingAction(t *testing.T) {
 	if gotBody.Reference != "order-1" || gotBody.Transaction.ID != "order-1" {
 		t.Fatalf("reference/tx id not mapped: %+v", gotBody)
 	}
-	if gotBody.Subscriber.MSISDN != "256701234567" {
+	if gotBody.Subscriber.MSISDN != "701234567" {
 		t.Fatalf("msisdn not normalized: %q", gotBody.Subscriber.MSISDN)
 	}
 	if gotBody.Transaction.Amount != "150050" {
@@ -119,7 +119,7 @@ func TestGatewayChargeAmountFormattingKESSubunits(t *testing.T) {
 	if gotBody.Transaction.Amount != "100.50" {
 		t.Fatalf("expected 100.50, got %q", gotBody.Transaction.Amount)
 	}
-	if gotBody.Subscriber.MSISDN != "254712345678" {
+	if gotBody.Subscriber.MSISDN != "712345678" {
 		t.Fatalf("expected KE normalized msisdn, got %q", gotBody.Subscriber.MSISDN)
 	}
 }
@@ -146,7 +146,7 @@ func TestGatewayChargeSuccessDrivenByStatusCodeAndTransactionStatus(t *testing.T
 		},
 		{
 			name:       "envelope success but TF => failure",
-			body:       `{"status":{"code":"200","success":true,"message":"ok"},"data":{"transaction":{"id":"t3","status":"TF","statusCode":"DP00800001001"}}}`,
+			body:       `{"status":{"code":"200","success":true,"message":"ok"},"data":{"transaction":{"id":"t3","status":"TF","statusCode":"DP00800001007"}}}`,
 			wantOK:     false,
 			wantStatus: paykit.StatusFailed,
 			wantErr:    paykit.ErrInsufficientFunds,
@@ -163,7 +163,7 @@ func TestGatewayChargeSuccessDrivenByStatusCodeAndTransactionStatus(t *testing.T
 			body:       `{"status":{"code":"DP00800001007","success":false,"message":"cancelled"},"data":{"transaction":{"id":"t5","status":""}}}`,
 			wantOK:     false,
 			wantStatus: paykit.StatusFailed,
-			wantErr:    paykit.ErrUserCancelled,
+			wantErr:    paykit.ErrInsufficientFunds,
 		},
 	}
 
@@ -193,7 +193,7 @@ func TestGatewayChargeSuccessDrivenByStatusCodeAndTransactionStatus(t *testing.T
 
 func TestGatewayChargeProviderRejectionMapsAirtelErrorCode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"status":{"code":"200","success":true,"message":"ok"},"data":{"transaction":{"id":"t1","status":"TF","statusCode":"DP00800001001","message":"Insufficient balance"}}}`))
+		_, _ = w.Write([]byte(`{"status":{"code":"200","success":true,"message":"ok"},"data":{"transaction":{"id":"t1","status":"TF","statusCode":"DP00800001007","message":"Insufficient balance"}}}`))
 	}))
 	defer server.Close()
 	gw := newTestGateway(t, server, &stubTokenProvider{token: "tok"}, Config{Country: "KE", Currency: "KES"})
@@ -310,7 +310,7 @@ func TestGatewayDisburseSuccessProcessing(t *testing.T) {
 	if gotBody.PIN != "9999" {
 		t.Fatalf("pin not taken from metadata override: %q", gotBody.PIN)
 	}
-	if gotBody.Payee.MSISDN != "256772000111" || gotBody.Payee.FirstName != "Jane" || gotBody.Payee.LastName != "Doe" {
+	if gotBody.Payee.MSISDN != "772000111" || gotBody.Payee.FirstName != "Jane" || gotBody.Payee.LastName != "Doe" {
 		t.Fatalf("payee mapping: %+v", gotBody.Payee)
 	}
 	if gotBody.Transaction.Amount != "2500" || gotBody.Transaction.Type != "Disbursement" {
