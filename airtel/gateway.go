@@ -3,6 +3,8 @@ package airtel
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,7 +63,11 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 		reference = strings.TrimSpace(req.IdempotencyKey)
 	}
 	if reference == "" {
-		reference = "paykit-charge"
+		id, err := generateTransactionID()
+		if err != nil {
+			return nil, fmt.Errorf("airtel: generate charge transaction id: %w", err)
+		}
+		reference = id
 	}
 	txnID := reference
 
@@ -164,7 +170,11 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 		reference = strings.TrimSpace(req.IdempotencyKey)
 	}
 	if reference == "" {
-		reference = "paykit-disbursement"
+		id, err := generateTransactionID()
+		if err != nil {
+			return nil, fmt.Errorf("airtel: generate disbursement transaction id: %w", err)
+		}
+		reference = id
 	}
 	txnID := reference
 
@@ -330,10 +340,13 @@ func normalizeAirtelMSISDN(phone string, country string) (string, error) {
 	}
 
 	country = strings.ToUpper(strings.TrimSpace(country))
-	// Preserve existing strict KE behavior when the number is KE-formatted.
+
+	// For Kenya, reuse the existing strict validator, then strip the country
+	// calling code because Airtel requires the national significant number
+	// without the country prefix (country is sent separately in X-Country).
 	if country == "KE" || country == "" {
 		if normalized, err := paykit.FormatKenyanPhone(trimmed); err == nil {
-			return normalized, nil
+			return strings.TrimPrefix(normalized, "254"), nil
 		}
 		// fall through to generic normalization for non-KE numbers even in KE config
 	}
@@ -372,7 +385,44 @@ func normalizeAirtelMSISDN(phone string, country string) (string, error) {
 		}
 		cleaned = onlyDigits
 	}
+	// Strip the country calling code for the configured country so the payload
+	// carries the national significant number only (Airtel requirement).
+	if code, ok := countryCallingCode[country]; ok && strings.HasPrefix(cleaned, code) {
+		cleaned = strings.TrimPrefix(cleaned, code)
+	}
+	if cleaned == "" {
+		return "", paykit.ErrInvalidPhoneNumberSentinel
+	}
+	if len(cleaned) < 8 || len(cleaned) > 15 {
+		return "", paykit.ErrInvalidPhoneNumberSentinel
+	}
 	return cleaned, nil
+}
+
+// countryCallingCode maps ISO 3166-1 alpha-2 country codes to their
+// international calling prefixes. Used to strip the country prefix from a
+// MSISDN before sending it to Airtel, which expects the national significant
+// number only.
+var countryCallingCode = map[string]string{
+	"KE": "254", "UG": "256", "TZ": "255", "ZM": "260", "NG": "234",
+	"GH": "233", "MW": "265", "ZW": "263", "RW": "250", "CM": "237",
+	"CI": "225", "SN": "221", "ML": "223", "BF": "226", "NE": "227",
+	"TG": "228", "BJ": "229", "GW": "245", "CV": "238", "ST": "239",
+	"GQ": "240", "GA": "241", "CG": "242", "CD": "243", "AO": "244",
+	"BW": "267", "NA": "264", "SZ": "268", "LS": "266", "MG": "261",
+	"MU": "230", "SC": "248", "KM": "269", "DJ": "253", "ET": "251",
+	"ER": "291", "SS": "211", "SD": "249", "EG": "20", "LY": "218",
+	"TN": "216", "DZ": "213", "MA": "212",
+}
+
+// generateTransactionID returns a unique transaction identifier suitable for
+// Airtel's transaction.id field, which must be unique per transaction.
+func generateTransactionID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "paykit-" + hex.EncodeToString(b), nil
 }
 
 func splitRecipientName(name string) (string, string) {
@@ -402,41 +452,60 @@ type airtelOutcome struct {
 	errorCode string
 }
 
-// evaluateAirtelOutcome applies the success rule: status.success + status.code + transaction status.
+// airtelEnvelopeSuccess reports whether the Airtel status envelope indicates a
+// successful outcome. Airtel returns the HTTP status in `status.code`
+// ("200", "400", "500"), while the product-specific error/success code
+// (DP008... / DP009...) is carried in `status.response_code` (with legacy
+// `status.result_code` for ESB common codes).
+func airtelEnvelopeSuccess(status StatusEnvelope) bool {
+	if !status.Success {
+		return false
+	}
+	return isAirtelSuccessCode(status.Code) ||
+		isAirtelSuccessCode(status.ResponseCode) ||
+		isAirtelSuccessCode(status.ResultCode)
+}
+
+// evaluateAirtelOutcome applies the success rule: status.success +
+// status.code/response_code/result_code + transaction status.
 func evaluateAirtelOutcome(status StatusEnvelope, txStatus, txStatusCode string, isCollection bool) airtelOutcome {
 	envelopeCode := strings.TrimSpace(status.Code)
+	responseCode := strings.TrimSpace(status.ResponseCode)
+	resultCode := strings.TrimSpace(status.ResultCode)
 	txCode := strings.TrimSpace(txStatusCode)
 	normalizedTxStatus := strings.ToUpper(strings.TrimSpace(txStatus))
 	mappedTxStatus := mapAirtelStatus(normalizedTxStatus)
 
+	// bestCode prefers the product-specific error/success code (response_code,
+	// then legacy result_code) over the HTTP envelope code.
+	bestCode := firstNonEmpty(txCode, responseCode, resultCode, envelopeCode, normalizedTxStatus)
+
 	// Explicit transaction statuses take precedence.
 	switch normalizedTxStatus {
 	case "TS":
-		if status.Success && isAirtelSuccessCode(envelopeCode) {
+		if airtelEnvelopeSuccess(status) {
 			return airtelOutcome{success: true, status: paykit.StatusSuccess}
 		}
 		// Transaction says success but envelope disagrees: treat as failure/rejection.
-		code := firstNonEmpty(txCode, envelopeCode, normalizedTxStatus)
-		return airtelOutcome{success: false, status: paykit.StatusFailed, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
+		return airtelOutcome{success: false, status: paykit.StatusFailed, errorCode: paykit.MapGatewayErrorCode("airtel", bestCode)}
 	case "TF":
-		code := firstNonEmpty(txCode, envelopeCode, normalizedTxStatus)
-		return airtelOutcome{success: false, status: paykit.StatusFailed, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
+		return airtelOutcome{success: false, status: paykit.StatusFailed, errorCode: paykit.MapGatewayErrorCode("airtel", bestCode)}
 	case "TA":
-		code := firstNonEmpty(txCode, envelopeCode, normalizedTxStatus)
-		return airtelOutcome{success: false, status: paykit.StatusFailed, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
+		// Ambiguous / still processing: non-terminal to avoid unsafe retries that
+		// could double-charge or double-pay.
+		return airtelOutcome{success: false, status: paykit.StatusUnknown, errorCode: paykit.MapGatewayErrorCode("airtel", bestCode)}
 	case "TIP":
-		if status.Success && isAirtelSuccessCode(envelopeCode) {
+		if airtelEnvelopeSuccess(status) {
 			if isCollection {
 				return airtelOutcome{success: true, status: paykit.StatusPendingAction}
 			}
 			return airtelOutcome{success: true, status: paykit.StatusProcessing}
 		}
-		code := firstNonEmpty(txCode, envelopeCode, normalizedTxStatus)
-		return airtelOutcome{success: false, status: paykit.StatusProcessing, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
+		return airtelOutcome{success: false, status: paykit.StatusProcessing, errorCode: paykit.MapGatewayErrorCode("airtel", bestCode)}
 	}
 
 	// No explicit tx status: fall back to envelope.
-	if status.Success && isAirtelSuccessCode(envelopeCode) {
+	if airtelEnvelopeSuccess(status) {
 		if isCollection {
 			return airtelOutcome{success: true, status: paykit.StatusPendingAction}
 		}
@@ -445,13 +514,13 @@ func evaluateAirtelOutcome(status StatusEnvelope, txStatus, txStatusCode string,
 	}
 
 	// Envelope indicates non-success; map best available code.
-	code := firstNonEmpty(txCode, envelopeCode, normalizedTxStatus)
+	code := bestCode
+	if code == "" {
+		code = "processing_error"
+	}
 	failureStatus := mappedTxStatus
 	if failureStatus == paykit.StatusUnknown || failureStatus == paykit.StatusProcessing || failureStatus == paykit.StatusPendingAction {
 		failureStatus = paykit.StatusFailed
-	}
-	if code == "" {
-		code = "processing_error"
 	}
 	return airtelOutcome{success: false, status: failureStatus, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
 }
@@ -459,15 +528,13 @@ func evaluateAirtelOutcome(status StatusEnvelope, txStatus, txStatusCode string,
 func isAirtelSuccessCode(code string) bool {
 	code = strings.TrimSpace(strings.ToUpper(code))
 	switch code {
-	case "", "200", "201", "202", "DP00800001001SUCCESS", "DP00800001000", "SUCCESS", "OK":
-		// "DP00800001000" appears in some Airtel integrations as accepted/successful envelope; tx status still governs.
+	case "", "200", "201", "202", "DP00800001001", "DP00900001001", "DP00800001001SUCCESS", "SUCCESS", "OK":
+		// DP00800001001 / DP00900001001 are Success per Airtel spec.
+		// DP00800001000 / DP00900001000 (Ambiguous) and any DP...000 code are
+		// intentionally NOT treated as success.
 		// Treat empty as success only when combined with status.success.
 		return true
 	default:
-		// Common success-ish codes prefixed/suffixed.
-		if strings.HasSuffix(code, "000") && strings.HasPrefix(code, "DP") {
-			return true
-		}
 		return false
 	}
 }
