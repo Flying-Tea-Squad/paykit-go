@@ -20,12 +20,16 @@ const tokenExpiryBuffer = 60 * time.Second
 
 // AuthResponse represents an Airtel Money OAuth2 token response.
 type AuthResponse struct {
+	// AccessToken is the bearer token used in Authorization headers.
 	AccessToken string `json:"access_token"`
-	TokenType   string `json:"token_type"`
-	ExpiresIn   int64  `json:"expires_in"`
+	// TokenType is the OAuth2 token type (typically "Bearer").
+	TokenType string `json:"token_type"`
+	// ExpiresIn is the token lifetime in seconds.
+	ExpiresIn int64 `json:"expires_in"`
 }
 
 // TokenManager fetches, caches, and refreshes Airtel Money access tokens.
+// TokenManager is safe for concurrent use by multiple goroutines.
 type TokenManager struct {
 	mu           sync.RWMutex
 	client       *paykit.HTTPClient
@@ -37,6 +41,7 @@ type TokenManager struct {
 }
 
 // NewTokenManager creates an Airtel Money OAuth2 token manager.
+// If client is nil, a default [github.com/Flying-Tea-Squad/paykit-go.HTTPClient] is created.
 func NewTokenManager(client *paykit.HTTPClient, clientID, clientSecret, baseURL string) *TokenManager {
 	if client == nil {
 		client = paykit.NewHTTPClient(paykit.HTTPClientConfig{
@@ -52,7 +57,8 @@ func NewTokenManager(client *paykit.HTTPClient, clientID, clientSecret, baseURL 
 	}
 }
 
-// GetAccessToken returns a cached token or fetches a fresh one.
+// GetAccessToken returns a cached token or fetches a fresh one, refreshing
+// automatically 60 seconds before expiry. If ctx is nil, context.Background() is used.
 func (tm *TokenManager) GetAccessToken(ctx context.Context) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
