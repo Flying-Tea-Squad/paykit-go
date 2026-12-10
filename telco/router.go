@@ -1,5 +1,3 @@
-// Package telco provides Kenyan MSISDN prefix detection and automatic payment
-// gateway routing between mobile money operators (Safaricom M-Pesa and Airtel Money).
 package telco
 
 import (

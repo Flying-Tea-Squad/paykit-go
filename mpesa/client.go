@@ -28,8 +28,8 @@ type Client struct {
 	tokenManager AccessTokenProvider
 }
 
-// NewMpesaClient creates an M-Pesa API client.
-func NewMpesaClient(
+// NewClient creates an M-Pesa API client.
+func NewClient(
 	baseURL string,
 	httpClient *paykit.HTTPClient,
 	passkey string,

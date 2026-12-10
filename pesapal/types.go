@@ -1,7 +1,7 @@
 package pesapal
 
-// PesapalError represents an error returned by the Pesapal API.
-type PesapalError struct {
+// APIError represents an error returned by the Pesapal API.
+type APIError struct {
 	ErrorType   any    `json:"error_type"`
 	Code        any    `json:"code"`
 	Message     string `json:"message"`
@@ -16,11 +16,11 @@ type AuthRequest struct {
 
 // AuthResponse represents the response returned by the Pesapal authentication endpoint.
 type AuthResponse struct {
-	Token      string        `json:"token"`
-	ExpiryDate string        `json:"expiryDate"`
-	Error      *PesapalError `json:"error"`
-	Status     string        `json:"status"`
-	Message    string        `json:"message"`
+	Token      string    `json:"token"`
+	ExpiryDate string    `json:"expiryDate"`
+	Error      *APIError `json:"error"`
+	Status     string    `json:"status"`
+	Message    string    `json:"message"`
 }
 
 // IPNRegistrationRequest contains the details required to register an IPN URL.
@@ -31,15 +31,15 @@ type IPNRegistrationRequest struct {
 
 // IPNRegistrationResponse represents the response returned after registering an IPN URL.
 type IPNRegistrationResponse struct {
-	URL                            string        `json:"url"`
-	CreatedDate                    string        `json:"created_date"`
-	IPNID                          string        `json:"ipn_id"`
-	NotificationType               int           `json:"notification_type"`
-	IPNNotificationTypeDescription string        `json:"ipn_notification_type_description"`
-	IPNStatus                      int           `json:"ipn_status"`
-	IPNStatusDescription           string        `json:"ipn_status_description"`
-	Error                          *PesapalError `json:"error"`
-	Status                         string        `json:"status"`
+	URL                            string    `json:"url"`
+	CreatedDate                    string    `json:"created_date"`
+	IPNID                          string    `json:"ipn_id"`
+	NotificationType               int       `json:"notification_type"`
+	IPNNotificationTypeDescription string    `json:"ipn_notification_type_description"`
+	IPNStatus                      int       `json:"ipn_status"`
+	IPNStatusDescription           string    `json:"ipn_status_description"`
+	Error                          *APIError `json:"error"`
+	Status                         string    `json:"status"`
 }
 
 // BillingAddress represents the billing details associated with a Pesapal order.
@@ -74,29 +74,29 @@ type SubmitOrderRequest struct {
 
 // SubmitOrderResponse represents the response returned after submitting an order.
 type SubmitOrderResponse struct {
-	OrderTrackingID   string        `json:"order_tracking_id"`
-	MerchantReference string        `json:"merchant_reference"`
-	RedirectURL       string        `json:"redirect_url"`
-	Error             *PesapalError `json:"error"`
-	Status            string        `json:"status"`
-	Message           string        `json:"message"`
+	OrderTrackingID   string    `json:"order_tracking_id"`
+	MerchantReference string    `json:"merchant_reference"`
+	RedirectURL       string    `json:"redirect_url"`
+	Error             *APIError `json:"error"`
+	Status            string    `json:"status"`
+	Message           string    `json:"message"`
 }
 
 // TransactionStatusResponse represents the status and payment details of a Pesapal transaction.
 type TransactionStatusResponse struct {
-	PaymentMethod            string        `json:"payment_method"`
-	Amount                   float64       `json:"amount"`
-	CreatedDate              string        `json:"created_date"`
-	ConfirmationCode         string        `json:"confirmation_code"`
-	PaymentStatusDescription string        `json:"payment_status_description"`
-	Description              string        `json:"description"`
-	Message                  string        `json:"message"`
-	PaymentAccount           string        `json:"payment_account"`
-	CallBackURL              string        `json:"call_back_url"`
-	StatusCode               int           `json:"status_code"`
-	MerchantReference        string        `json:"merchant_reference"`
-	PaymentStatusCode        string        `json:"payment_status_code"`
-	Currency                 string        `json:"currency"`
-	Error                    *PesapalError `json:"error"`
-	Status                   string        `json:"status"`
+	PaymentMethod            string    `json:"payment_method"`
+	Amount                   float64   `json:"amount"`
+	CreatedDate              string    `json:"created_date"`
+	ConfirmationCode         string    `json:"confirmation_code"`
+	PaymentStatusDescription string    `json:"payment_status_description"`
+	Description              string    `json:"description"`
+	Message                  string    `json:"message"`
+	PaymentAccount           string    `json:"payment_account"`
+	CallBackURL              string    `json:"call_back_url"`
+	StatusCode               int       `json:"status_code"`
+	MerchantReference        string    `json:"merchant_reference"`
+	PaymentStatusCode        string    `json:"payment_status_code"`
+	Currency                 string    `json:"currency"`
+	Error                    *APIError `json:"error"`
+	Status                   string    `json:"status"`
 }
