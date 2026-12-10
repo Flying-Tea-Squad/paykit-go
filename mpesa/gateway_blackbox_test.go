@@ -10,11 +10,8 @@ import (
 	"github.com/Flying-Tea-Squad/paykit-go/mpesa"
 )
 
-func TestMpesaGateway_CapabilityInterfaceConformance(t *testing.T) {
+func TestGateway_CapabilityInterfaceConformance(t *testing.T) {
 	// Verify compile-time and runtime interface assertions from consumer perspective
-	var _ paykit.Gateway = (*mpesa.Gateway)(nil)
-	var _ paykit.Disburser = (*mpesa.Gateway)(nil)
-	var _ paykit.BalanceChecker = (*mpesa.Gateway)(nil)
 	var _ paykit.Gateway = (*mpesa.Gateway)(nil)
 	var _ paykit.Disburser = (*mpesa.Gateway)(nil)
 	var _ paykit.BalanceChecker = (*mpesa.Gateway)(nil)
