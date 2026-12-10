@@ -205,6 +205,36 @@ func TestMapGatewayErrorCode(t *testing.T) {
 			code:     "DP00800001001",
 			expected: paykit.ErrProcessingError,
 		},
+		{
+			name:     "Airtel ESB invalid country name maps to processing error",
+			provider: "airtel",
+			code:     "ESB000034",
+			expected: paykit.ErrProcessingError,
+		},
+		{
+			name:     "Airtel ESB invalid country name lowercase maps to processing error",
+			provider: "airtel",
+			code:     "esb000034",
+			expected: paykit.ErrProcessingError,
+		},
+		{
+			name:     "Airtel collection ambiguous code maps to processing error",
+			provider: "airtel",
+			code:     "DP00800001000",
+			expected: paykit.ErrProcessingError,
+		},
+		{
+			name:     "Airtel disbursement ambiguous code maps to processing error",
+			provider: "airtel",
+			code:     "DP00900001000",
+			expected: paykit.ErrProcessingError,
+		},
+		{
+			name:     "Airtel error code with whitespace is normalized",
+			provider: " Airtel ",
+			code:     " DP00800001007 ",
+			expected: paykit.ErrInsufficientFunds,
+		},
 	}
 
 	for _, tc := range tests {
