@@ -165,6 +165,34 @@ func TestGatewayChargeSuccessDrivenByStatusCodeAndTransactionStatus(t *testing.T
 			wantStatus: paykit.StatusFailed,
 			wantErr:    paykit.ErrInsufficientFunds,
 		},
+		{
+			name:       "envelope code 200 + response_code success DP00800001001 + TS => success",
+			body:       `{"status":{"code":"200","response_code":"DP00800001001","success":true,"message":"ok"},"data":{"transaction":{"id":"t6","status":"TS"}}}`,
+			wantOK:     true,
+			wantStatus: paykit.StatusSuccess,
+			wantErr:    "",
+		},
+		{
+			name:       "envelope code 200 + response_code failure DP00800001007 + TS => failure insufficient funds",
+			body:       `{"status":{"code":"200","response_code":"DP00800001007","success":true,"message":"ok"},"data":{"transaction":{"id":"t7","status":"TS"}}}`,
+			wantOK:     false,
+			wantStatus: paykit.StatusFailed,
+			wantErr:    paykit.ErrInsufficientFunds,
+		},
+		{
+			name:       "envelope code 200 + result_code failure ESB000034 + TS => failure processing error",
+			body:       `{"status":{"code":"200","result_code":"ESB000034","success":true,"message":"ok"},"data":{"transaction":{"id":"t8","status":"TS"}}}`,
+			wantOK:     false,
+			wantStatus: paykit.StatusFailed,
+			wantErr:    paykit.ErrProcessingError,
+		},
+		{
+			name:       "ambiguous response_code DP00800001000 with empty tx status => StatusUnknown",
+			body:       `{"status":{"code":"200","response_code":"DP00800001000","success":true,"message":"ok"},"data":{"transaction":{"id":"t9","status":""}}}`,
+			wantOK:     false,
+			wantStatus: paykit.StatusUnknown,
+			wantErr:    paykit.ErrProcessingError,
+		},
 	}
 
 	for _, tt := range tests {
@@ -326,7 +354,7 @@ func TestGatewayDisburseSuccessProcessing(t *testing.T) {
 
 func TestGatewayDisburseProviderRejectionMapsAirtelErrorCode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"status":{"code":"200","success":true},"data":{"transaction":{"id":"d2","status":"TF","statusCode":"ESB000034","message":"Insufficient funds"}}}`))
+		_, _ = w.Write([]byte(`{"status":{"code":"200","success":true},"data":{"transaction":{"id":"d2","status":"TF","statusCode":"DP00900001007","message":"Insufficient funds"}}}`))
 	}))
 	defer server.Close()
 	gw := newTestGateway(t, server, &stubTokenProvider{token: "tok"}, Config{Country: "KE", Currency: "KES", DisbursementPIN: "1234"})
