@@ -562,6 +562,73 @@ class TestCLI(unittest.TestCase):
             self.assertFalse((out_dir / "INDEX.md").exists())
             fake_browser.close.assert_called_once()
 
+    def test_main_returns_nonzero_when_sidebar_empty(self) -> None:
+        fake_pw = mock.MagicMock()
+        fake_browser = mock.MagicMock()
+        fake_context = mock.MagicMock()
+        fake_page = mock.MagicMock()
+        fake_browser.new_context.return_value = fake_context
+        fake_context.new_page.return_value = fake_page
+
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = fake_pw
+        cm.__exit__.return_value = False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
+                cli_mod, "launch_browser", return_value=fake_browser
+            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
+                cli_mod, "wait_for_manual_login", return_value=fake_page
+            ), mock.patch.object(
+                cli_mod, "discover_sidebar_items", return_value=[]
+            ):
+                rc = cli_mod.main(["--output", str(out_dir)])
+
+            self.assertEqual(rc, 1)
+            self.assertFalse((out_dir / "INDEX.md").exists())
+            fake_browser.close.assert_called_once()
+
+    def test_main_writes_sections_and_index_on_success(self) -> None:
+        fake_pw = mock.MagicMock()
+        fake_browser = mock.MagicMock()
+        fake_context = mock.MagicMock()
+        fake_page = mock.MagicMock()
+        fake_browser.new_context.return_value = fake_context
+        fake_context.new_page.return_value = fake_page
+
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = fake_pw
+        cm.__exit__.return_value = False
+
+        section = DocSection(
+            title="Authorization",
+            slug="authorization",
+            url="https://developers.airtelkenya.com/documentation/authorization/1.0",
+            body_html="<p>Generate an OAuth2 access token.</p>",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
+                cli_mod, "launch_browser", return_value=fake_browser
+            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
+                cli_mod, "wait_for_manual_login", return_value=fake_page
+            ), mock.patch.object(
+                cli_mod,
+                "discover_sidebar_items",
+                return_value=[SidebarItem(group="", title="Authorization", index=0)],
+            ), mock.patch.object(
+                cli_mod, "fetch_all_sections", return_value=[section]
+            ):
+                rc = cli_mod.main(["--output", str(out_dir), "--country", "KE"])
+
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "authorization.md").exists())
+            self.assertTrue((out_dir / "INDEX.md").exists())
+            self.assertIn("[Authorization](./authorization.md)", (out_dir / "INDEX.md").read_text(encoding="utf-8"))
+            fake_browser.close.assert_called_once()
+
 
 class TestBootstrap(unittest.TestCase):
     def test_get_venv_python_paths(self) -> None:

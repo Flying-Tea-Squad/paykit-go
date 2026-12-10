@@ -54,8 +54,9 @@ _(If you use `--browser firefox` or `--browser webkit`, install that engine via 
 
 ## Module Layout
 
+- `bootstrap.py` — Cross-platform `.venv` setup and task runner for Mise
 - `cli.py` — CLI argument parsing and orchestration
 - `browser.py` — OS default browser detection and Playwright launch helper
 - `portal.py` — Single-tab Playwright automation, login verification, sidebar discovery, and throttled extraction
 - `markdown.py` — HTML-to-Markdown conversion, multi-language code block formatting, and `INDEX.md` generation
-- `test_airtel_docs.py` — Unit tests (`python3 -m unittest discover -s scripts/airtel-docs`)
+- `test_airtel_docs.py` — Unit tests (`mise run docs:airtel:test` or `python3 -m unittest discover -s scripts/airtel-docs`)

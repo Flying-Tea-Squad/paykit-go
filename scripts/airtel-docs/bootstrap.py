@@ -39,8 +39,8 @@ def ensure_venv(script_dir: Path, install_browser: bool = False) -> Path:
     created = False
     try:
         if not venv_python.exists():
+            created = not venv_dir.exists()
             venv.create(venv_dir, with_pip=True)
-            created = True
 
         req_hash = _file_sha256(req_file)
         current_req_hash = (

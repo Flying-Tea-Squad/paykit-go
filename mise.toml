@@ -132,7 +132,7 @@ mise run ci
 
 [tasks."docs:airtel"]
 description = "Download official Airtel Developer Portal documentation offline"
-run = 'python scripts/airtel-docs/bootstrap.py run "$@"'
+run = "python scripts/airtel-docs/bootstrap.py run"
 
 [tasks."docs:airtel:test"]
 description = "Run unit tests for the Airtel docs downloader"
