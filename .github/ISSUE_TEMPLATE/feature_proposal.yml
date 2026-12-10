@@ -1,0 +1,65 @@
+name: Feature Proposal / RFC
+description: Suggest a new feature, provider integration, API improvement, or start an RFC
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for a new capability, payment provider integration, architectural RFC, or developer experience improvement in **paykit-go**? Share your proposal below for discussion. Early-stage ideas are welcome—feel free to leave optional sections blank if you are still exploring options.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Scope
+      description: Which area of the SDK does this proposal target?
+      options:
+        - Core API (paykit)
+        - New Payment Provider
+        - Existing Provider (mpesa / airtel / pesapal)
+        - Webhooks & Transport
+        - Testing / Bogus Gateway
+        - Documentation & DX
+        - Architecture / RFC
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement / Use Case
+      description: What problem does this solve, or what use case is currently difficult or unsupported?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / Initial Ideas (Optional)
+      description: Describe the proposed API, behavior, or architecture (including Go interface/type sketches or open questions if this is an early RFC).
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered (Optional)
+      description: Any alternative designs or workarounds you considered.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context (Optional)
+      description: Links to provider API documentation, related issues, or ADRs.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be interested in opening a PR to implement this if the proposal is accepted.
+          required: false
