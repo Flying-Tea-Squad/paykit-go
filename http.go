@@ -44,8 +44,26 @@ const (
 	defaultRetryBaseDelay     = 100 * time.Millisecond
 	defaultMaxRetryAfterDelay = 60 * time.Second
 	defaultMaxAttempts        = 3
+	defaultRetryMinDelay      = 80 * time.Millisecond
+	defaultRetryMaxDelay      = 60 * time.Second
 	headerIdempotencyKey      = "Idempotency-Key"
 )
+
+// RetryPolicy configures backoff delays and which HTTP responses may be retried.
+// MaxAttempts includes the initial request. An empty RetryableStatusCodes uses
+// the default policy of retrying 429 and 5xx responses.
+type RetryPolicy struct {
+	// InitialDelay is the uncapped delay for the first retry.
+	InitialDelay time.Duration
+	// MinDelay is the lower bound applied after jitter.
+	MinDelay time.Duration
+	// MaxDelay caps the exponential backoff and any Retry-After delay.
+	MaxDelay time.Duration
+	// MaxAttempts is the total number of attempts, including the initial request.
+	MaxAttempts int
+	// RetryableStatusCodes replaces the default retryable HTTP status set when non-empty.
+	RetryableStatusCodes []int
+}
 
 // HTTPClientConfig configures the shared transport client.
 type HTTPClientConfig struct {
@@ -71,12 +89,17 @@ type HTTPClientConfig struct {
 	Scrubber Scrubber
 
 	// RetryBaseDelay is the initial backoff delay between retry attempts.
-	// Defaults to 100 milliseconds.
+	// Defaults to 100 milliseconds. RetryPolicy.InitialDelay takes precedence when set.
 	RetryBaseDelay time.Duration
 
 	// MaxAttempts is the maximum number of attempts (initial attempt + retries) for retryable operations.
-	// Values greater than 3 are clamped to 3. Defaults to 3.
+	// Values greater than 3 are clamped to 3. Defaults to 3. RetryPolicy.MaxAttempts
+	// can be used when a larger retry budget is required.
 	MaxAttempts int
+
+	// RetryPolicy configures exponential backoff, jitter bounds, and retryable status codes.
+	// When nil, the legacy fields above are used with default jitter and status behavior.
+	RetryPolicy *RetryPolicy
 
 	// IdempotencyPolicy specifies the handling strategy for mutating requests missing an Idempotency-Key header.
 	// Defaults to IdempotencyPolicyRequire.
@@ -107,6 +130,7 @@ type HTTPClient struct {
 	retryBaseDelay       time.Duration
 	idempotencyPolicy    IdempotencyPolicy
 	allowMutatingRetries bool
+	retryPolicy          RetryPolicy
 }
 
 // NewHTTPClient creates a configured HTTP client suitable for payment gateway transport operations.
@@ -129,6 +153,31 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 	maxAttempts := config.MaxAttempts
 	if maxAttempts <= 0 || maxAttempts > defaultMaxAttempts {
 		maxAttempts = defaultMaxAttempts
+	}
+	policy := RetryPolicy{
+		InitialDelay: retryBaseDelay,
+		MinDelay:     defaultRetryMinDelay,
+		MaxDelay:     defaultRetryMaxDelay,
+		MaxAttempts:  maxAttempts,
+	}
+	if config.RetryPolicy != nil {
+		policy = *config.RetryPolicy
+		if policy.InitialDelay <= 0 {
+			policy.InitialDelay = retryBaseDelay
+		}
+		if policy.MinDelay < 0 {
+			policy.MinDelay = 0
+		}
+		if policy.MaxDelay <= 0 {
+			policy.MaxDelay = defaultRetryMaxDelay
+		}
+		if policy.MinDelay > policy.MaxDelay {
+			policy.MinDelay = policy.MaxDelay
+		}
+		if policy.MaxAttempts <= 0 {
+			policy.MaxAttempts = maxAttempts
+		}
+		policy.RetryableStatusCodes = append([]int(nil), policy.RetryableStatusCodes...)
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -158,10 +207,11 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		logger:               logger,
 		dumpWriter:           config.DumpWriter,
 		scrubber:             scrubber,
-		maxAttempts:          maxAttempts,
+		maxAttempts:          policy.MaxAttempts,
 		retryBaseDelay:       retryBaseDelay,
 		idempotencyPolicy:    config.IdempotencyPolicy,
 		allowMutatingRetries: config.AllowMutatingRetries,
+		retryPolicy:          policy,
 	}
 }
 
@@ -233,14 +283,20 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 	}
 
-	attempts := c.maxAttempts
-	if attempts <= 0 || attempts > defaultMaxAttempts {
+	policy := c.retryPolicy
+	attempts := policy.MaxAttempts
+	if attempts <= 0 {
 		attempts = defaultMaxAttempts
 	}
 
-	retryBaseDelay := c.retryBaseDelay
-	if retryBaseDelay <= 0 {
-		retryBaseDelay = defaultRetryBaseDelay
+	if policy.InitialDelay <= 0 {
+		policy.InitialDelay = c.retryBaseDelay
+	}
+	if policy.MinDelay < 0 {
+		policy.MinDelay = 0
+	}
+	if policy.MaxDelay <= 0 {
+		policy.MaxDelay = defaultRetryMaxDelay
 	}
 
 	canRetry := c.isRetryableMethod(req.Method, idempotencyKey)
@@ -286,17 +342,22 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			)
 
 			// 429 Too Many Requests: honor Retry-After header or fall back to jittered backoff
-			if resp.StatusCode == http.StatusTooManyRequests {
-				if !c.canRetry(attemptReq, resp, nil) || attempt == attempts {
+			if resp.StatusCode == http.StatusTooManyRequests && c.canRetry(attemptReq, resp, nil) {
+				if attempt == attempts {
 					return resp, nil
 				}
 
 				retryAfterHeader := resp.Header.Get("Retry-After")
 				delay, ok := parseRetryAfter(retryAfterHeader)
 				if !ok {
-					delay = calculateBackoffWithJitter(retryBaseDelay, attempt)
-				} else if delay > defaultMaxRetryAfterDelay {
-					delay = defaultMaxRetryAfterDelay
+					delay = calculateRetryDelay(policy, attempt)
+				} else {
+					if delay > policy.MaxDelay {
+						delay = policy.MaxDelay
+					}
+					if delay < policy.MinDelay {
+						delay = policy.MinDelay
+					}
 				}
 
 				_, _ = io.Copy(io.Discard, resp.Body)
@@ -328,7 +389,7 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			}
 		}
 
-		if err := sleepBeforeRetry(ctx, retryBaseDelay, attempt); err != nil {
+		if err := sleepFor(ctx, calculateRetryDelay(policy, attempt)); err != nil {
 			if lastErr != nil {
 				return nil, fmt.Errorf("%w: previous request error: %v", err, lastErr)
 			}
@@ -376,9 +437,72 @@ func (c *HTTPClient) canRetry(req *http.Request, resp *http.Response, err error)
 		return shouldRetryError(err)
 	}
 	if resp != nil {
-		return resp.StatusCode == http.StatusTooManyRequests || shouldRetryResponse(resp)
+		return isRetryableStatus(resp.StatusCode, c.retryPolicy.RetryableStatusCodes)
 	}
 	return false
+}
+
+func (c *HTTPClient) canRetryWithPolicy(req *http.Request, resp *http.Response, err error, policy RetryPolicy) bool {
+	if resp != nil {
+		if req == nil || !c.isRetryableMethod(req.Method, req.Header.Get(headerIdempotencyKey)) {
+			return false
+		}
+		return isRetryableStatus(resp.StatusCode, policy.RetryableStatusCodes)
+	}
+	return c.canRetry(req, nil, err)
+}
+
+func isRetryableStatus(status int, configured []int) bool {
+	if len(configured) == 0 {
+		return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+	}
+	for _, allowed := range configured {
+		if status == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func calculateRetryDelay(policy RetryPolicy, attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	initial := policy.InitialDelay
+	if initial <= 0 {
+		initial = defaultRetryBaseDelay
+	}
+	minDelay := policy.MinDelay
+	if minDelay < 0 {
+		minDelay = 0
+	}
+	maxDelay := policy.MaxDelay
+	if maxDelay <= 0 {
+		maxDelay = defaultRetryMaxDelay
+	}
+	if minDelay > maxDelay {
+		minDelay = maxDelay
+	}
+	backoff := initial
+	for i := 1; i < attempt && backoff < maxDelay; i++ {
+		if backoff > maxDelay/2 {
+			backoff = maxDelay
+			break
+		}
+		backoff *= 2
+	}
+	if backoff > maxDelay {
+		backoff = maxDelay
+	}
+	variance := max(time.Duration(0), backoff-minDelay)
+	if variance <= 0 {
+		return minDelay
+	}
+	n, err := rand.Int(rand.Reader, new(big.Int).SetUint64(uint64(variance)+1))
+	if err != nil {
+		return minDelay + variance/2
+	}
+	return minDelay + time.Duration(n.Int64())
 }
 
 // canRetry evaluates whether req warrants a retry using default client safety settings (no mutating retries).
@@ -468,28 +592,11 @@ func calculateBackoffWithJitter(baseDelay time.Duration, attempt int) time.Durat
 	if baseDelay <= 0 {
 		return 0
 	}
-	if attempt < 1 {
-		attempt = 1
-	}
-	shift := attempt - 1
-	if shift > 30 {
-		shift = 30
-	}
-	base := baseDelay * time.Duration(1<<uint(shift))
-
-	// ±20% jitter: range is [0.8 * base, 1.2 * base]
-	minDelay := base * 80 / 100
-	maxDelay := base * 120 / 100
-	variance := maxDelay - minDelay
-	if variance <= 0 {
-		return base
-	}
-
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(variance)+1))
-	if err != nil {
-		return base
-	}
-	return minDelay + time.Duration(n.Int64())
+	return calculateRetryDelay(RetryPolicy{
+		InitialDelay: baseDelay,
+		MinDelay:     baseDelay * 80 / 100,
+		MaxDelay:     defaultRetryMaxDelay,
+	}, attempt)
 }
 
 func sleepFor(ctx context.Context, d time.Duration) error {
