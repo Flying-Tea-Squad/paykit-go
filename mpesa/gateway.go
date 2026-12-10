@@ -23,7 +23,7 @@ const (
 	EnvironmentProduction Environment = "production"
 )
 
-// Config encapsulates credentials and default settings for initializing an MpesaGateway.
+// Config encapsulates credentials and default settings for initializing a Gateway.
 type Config struct {
 	// ConsumerKey is the Daraja API application key.
 	ConsumerKey string
@@ -88,9 +88,6 @@ type Gateway struct {
 	ipVerifier *webhook.IPVerifierConfig
 }
 
-// MpesaGateway is an alias for Gateway, providing alternative name discovery.
-type MpesaGateway = Gateway
-
 var (
 	_ paykit.Gateway        = (*Gateway)(nil)
 	_ paykit.Disburser      = (*Gateway)(nil)
@@ -150,7 +147,7 @@ func New(cfg Config) (*Gateway, error) {
 		cfg.BaseURL,
 	)
 
-	client := NewMpesaClient(
+	client := NewClient(
 		cfg.BaseURL,
 		cfg.HTTPClient,
 		cfg.Passkey,

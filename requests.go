@@ -112,36 +112,3 @@ type BalanceRequest struct {
 	// Metadata holds provider-specific parameters.
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
-
-// Deprecated: PurchaseRequest is deprecated. Use ChargeRequest instead.
-type PurchaseRequest struct {
-	Amount         Money
-	Phone          string
-	Description    string
-	IdempotencyKey string
-	CallbackURL    string
-	Metadata       map[string]string
-}
-
-// Deprecated: AuthorizeRequest is deprecated. African mobile money rails do not support two-phase authorizations.
-type AuthorizeRequest struct {
-	Amount         Money
-	Phone          string
-	Description    string
-	IdempotencyKey string
-	CallbackURL    string
-	Metadata       map[string]string
-}
-
-// Deprecated: CaptureRequest is deprecated. African mobile money rails do not support two-phase authorizations.
-type CaptureRequest struct {
-	TransactionID  string
-	Amount         Money
-	IdempotencyKey string
-}
-
-// Deprecated: VoidRequest is deprecated. African mobile money rails do not support authorization voids.
-type VoidRequest struct {
-	TransactionID  string
-	IdempotencyKey string
-}

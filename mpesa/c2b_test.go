@@ -895,46 +895,6 @@ func TestC2BResponses_JSONUnmarshal(t *testing.T) {
 	})
 }
 
-func TestCB2SimulateRequest_BackwardCompatibilityAlias(t *testing.T) {
-	// Ensure CB2SimulateRequest can be used as C2BSimulateRequest without conversion.
-	legacyReq := CB2SimulateRequest{
-		IdempotencyKey: "compat-idem-key",
-		ShortCode:      "600000",
-		CommandID:      "CustomerPayBillOnline",
-		Amount:         500,
-		Msisdn:         "254700000001",
-		BillRefNumber:  "ACC-COMPAT",
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{
-			"OriginatorConversationID": "compat-conv-id",
-			"ConversationID": "AG_COMPAT",
-			"ResponseCode": "0",
-			"ResponseDescription": "Success"
-		}`))
-	}))
-	defer server.Close()
-
-	client := &Client{
-		baseURL:      server.URL,
-		httpClient:   testHTTPClient(server.Client()),
-		tokenManager: fakeTokenProvider{},
-	}
-
-	// Direct call to C2BSimulate with the aliased CB2SimulateRequest type
-	resp, err := client.C2BSimulate(context.Background(), legacyReq)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if resp.OriginatorConversationID != "compat-conv-id" {
-		t.Errorf("expected OriginatorConversationID 'compat-conv-id', got %q", resp.OriginatorConversationID)
-	}
-}
-
 func TestC2B_MissingTokenManager(t *testing.T) {
 	client := &Client{
 		baseURL:      "http://example.com",
