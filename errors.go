@@ -115,7 +115,7 @@ var gatewayErrorMap = map[string]map[string]string{
 		"ESB000011": ErrProcessingError,
 		"ESB000014": ErrDuplicate,
 		"ESB000033": ErrInvalidPhoneNumber, // Invalid MSISDN Length
-		"ESB000034": ErrInsufficientFunds,  // Invalid Country Name
+		"ESB000034": ErrProcessingError,    // Invalid Country Name
 		"ESB000035": ErrProcessingError,    // Invalid Currency Code
 		"ESB000036": ErrInvalidPhoneNumber, // Invalid MSISDN Length / doesn't start with 0
 		"ESB000039": ErrProcessingError,    // Vendor not configured for country
