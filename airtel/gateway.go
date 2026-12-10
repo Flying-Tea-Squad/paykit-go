@@ -461,9 +461,19 @@ func airtelEnvelopeSuccess(status StatusEnvelope) bool {
 	if !status.Success {
 		return false
 	}
-	return isAirtelSuccessCode(status.Code) ||
-		isAirtelSuccessCode(status.ResponseCode) ||
-		isAirtelSuccessCode(status.ResultCode)
+	// Airtel returns the HTTP status in `status.code` ("200", "400", "500"),
+	// while the product-specific error/success code (DP008... / DP009...) is
+	// carried in `status.response_code` (with legacy `status.result_code` for
+	// ESB... common codes). When any code is present, every non-empty code must
+	// indicate success: an HTTP 200 envelope must not mask an error or ambiguous
+	// product code (e.g. code "200" with response_code "DP00800001007"). When no
+	// code is present, fall back to the envelope's success flag.
+	for _, raw := range []string{status.Code, status.ResponseCode, status.ResultCode} {
+		if code := strings.TrimSpace(raw); code != "" && !isAirtelSuccessCode(code) {
+			return false
+		}
+	}
+	return true
 }
 
 // evaluateAirtelOutcome applies the success rule: status.success +
@@ -522,17 +532,38 @@ func evaluateAirtelOutcome(status StatusEnvelope, txStatus, txStatusCode string,
 	if failureStatus == paykit.StatusUnknown || failureStatus == paykit.StatusProcessing || failureStatus == paykit.StatusPendingAction {
 		failureStatus = paykit.StatusFailed
 	}
+	// Ambiguous envelope codes (DP00800001000 / DP00900001000) mean the
+	// transaction is still processing and should be enquired. With no explicit
+	// transaction status, do not promote them to a terminal failure: treating an
+	// ambiguous collection or disbursement as terminally failed can cause
+	// callers to retry and double-charge or double-pay. Report StatusUnknown
+	// instead (a safe non-terminal default).
+	if airtelAmbiguousCode(code) {
+		failureStatus = paykit.StatusUnknown
+	}
 	return airtelOutcome{success: false, status: failureStatus, errorCode: paykit.MapGatewayErrorCode("airtel", code)}
+}
+
+// airtelAmbiguousCodes are Airtel product codes that mean the transaction is
+// still processing and in an ambiguous state; callers should enquire rather
+// than treat the outcome as terminally failed.
+var airtelAmbiguousCodes = map[string]bool{
+	"DP00800001000": true, // Collection: Ambiguous / still processing
+	"DP00900001000": true, // Disbursement: Ambiguous / still processing
+}
+
+func airtelAmbiguousCode(code string) bool {
+	return airtelAmbiguousCodes[strings.TrimSpace(strings.ToUpper(code))]
 }
 
 func isAirtelSuccessCode(code string) bool {
 	code = strings.TrimSpace(strings.ToUpper(code))
 	switch code {
-	case "", "200", "201", "202", "DP00800001001", "DP00900001001", "DP00800001001SUCCESS", "SUCCESS", "OK":
+	case "200", "201", "202", "DP00800001001", "DP00900001001", "DP00800001001SUCCESS", "SUCCESS", "OK":
 		// DP00800001001 / DP00900001001 are Success per Airtel spec.
 		// DP00800001000 / DP00900001000 (Ambiguous) and any DP...000 code are
 		// intentionally NOT treated as success.
-		// Treat empty as success only when combined with status.success.
+		// Empty strings are not success codes; callers must supply a code.
 		return true
 	default:
 		return false
