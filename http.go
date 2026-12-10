@@ -442,16 +442,6 @@ func (c *HTTPClient) canRetry(req *http.Request, resp *http.Response, err error)
 	return false
 }
 
-func (c *HTTPClient) canRetryWithPolicy(req *http.Request, resp *http.Response, err error, policy RetryPolicy) bool {
-	if resp != nil {
-		if req == nil || !c.isRetryableMethod(req.Method, req.Header.Get(headerIdempotencyKey)) {
-			return false
-		}
-		return isRetryableStatus(resp.StatusCode, policy.RetryableStatusCodes)
-	}
-	return c.canRetry(req, nil, err)
-}
-
 func isRetryableStatus(status int, configured []int) bool {
 	if len(configured) == 0 {
 		return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
@@ -534,10 +524,6 @@ func isRetryableMethod(req *http.Request) bool {
 	return c.isRetryableMethod(req.Method, req.Header.Get(headerIdempotencyKey))
 }
 
-func shouldRetryResponse(resp *http.Response) bool {
-	return resp.StatusCode >= http.StatusInternalServerError
-}
-
 // shouldRetryError reports whether a transport error warrants a retry.
 // Context cancellation, deadline expiry, TLS certificate errors, and permanent
 // DNS failures are not retried because they will not resolve on the next attempt.
@@ -582,10 +568,6 @@ func parseRetryAfter(header string) (time.Duration, bool) {
 		return delay, true
 	}
 	return 0, false
-}
-
-func sleepBeforeRetry(ctx context.Context, baseDelay time.Duration, attempt int) error {
-	return sleepFor(ctx, calculateBackoffWithJitter(baseDelay, attempt))
 }
 
 func calculateBackoffWithJitter(baseDelay time.Duration, attempt int) time.Duration {
