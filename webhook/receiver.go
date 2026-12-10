@@ -12,8 +12,21 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	paykit "github.com/Flying-Tea-Squad/paykit-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+)
+
+var (
+	webhookTracer     = otel.Tracer("github.com/Flying-Tea-Squad/paykit-go/webhook")
+	webhookMeter      = otel.Meter("github.com/Flying-Tea-Squad/paykit-go/webhook")
+	webhookCalls, _   = webhookMeter.Int64Counter("paykit.webhook.requests", metric.WithDescription("Number of inbound webhook requests"))
+	webhookLatency, _ = webhookMeter.Float64Histogram("paykit.webhook.duration", metric.WithUnit("s"), metric.WithDescription("Duration of webhook processing"))
 )
 
 // ErrPayloadTooLarge is returned when an incoming webhook payload exceeds the configured maximum byte limit.
@@ -223,9 +236,25 @@ func (rcv *Receiver) writeAcknowledgment(
 //   - Writes HTTP status codes, Content-Type headers, and JSON responses to w.
 func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(r.Header))
+	ctx, span := webhookTracer.Start(ctx, "webhook.process")
+	r = r.WithContext(ctx)
+	started := time.Now()
+	provider := ""
+	outcome := "error"
+	defer func() {
+		attrs := metric.WithAttributes(
+			attribute.String("webhook.provider", provider),
+			attribute.String("webhook.outcome", outcome),
+		)
+		webhookCalls.Add(ctx, 1, attrs)
+		webhookLatency.Record(ctx, time.Since(started).Seconds(), attrs)
+		span.End()
+	}()
 
 	// 1. Validate HTTP method. Webhook callbacks must be HTTP POST.
 	if r.Method != http.MethodPost {
+		span.SetStatus(codes.Error, "webhook method not allowed")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: method not allowed",
 				slog.String("method", r.Method),
@@ -238,8 +267,10 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Resolve provider route from request.
-	provider := rcv.resolveProvider(r)
+	provider = rcv.resolveProvider(r)
+	span.SetAttributes(attribute.String("webhook.provider", provider))
 	if provider == "" {
+		span.SetStatus(codes.Error, "webhook provider route missing")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: empty provider route in path",
 				slog.String("path", r.URL.Path),
@@ -251,6 +282,7 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	handler, ok := rcv.Handler(provider)
 	if !ok || handler == nil {
+		span.SetStatus(codes.Error, "webhook provider is not registered")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: unregistered provider route",
 				slog.String("provider", provider),
@@ -264,6 +296,8 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 3. Extract and buffer raw payload bytes.
 	rawPayload, err := rcv.readAndBufferPayload(r)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "webhook request body failed")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: payload read error",
 				slog.String("provider", provider),
@@ -281,6 +315,8 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 4. Authenticate and parse incoming webhook via provider handler.
 	event, err := handler.ParseAndVerify(r)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "webhook verification or parsing failed")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: signature verification or parsing failed",
 				slog.String("provider", provider),
@@ -292,6 +328,7 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if event == nil {
+		span.SetStatus(codes.Error, "webhook handler returned nil event")
 		if rcv.logger != nil {
 			rcv.logger.WarnContext(ctx, "webhook: handler returned nil event",
 				slog.String("provider", provider),
@@ -308,10 +345,13 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(event.Raw) == 0 {
 		event.Raw = json.RawMessage(rawPayload)
 	}
+	span.SetAttributes(attribute.String("webhook.event_type", event.Type.String()))
 
 	// 5. Dispatch event to the application event handler.
 	if rcv.eventHandler != nil {
 		if err := rcv.eventHandler(ctx, event); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "application webhook handler failed")
 			if rcv.logger != nil {
 				rcv.logger.ErrorContext(ctx, "webhook: application event handler error",
 					slog.String("provider", provider),
@@ -327,6 +367,8 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 6. Generate and send provider acknowledgment.
 	if err := rcv.writeAcknowledgment(w, r, provider, handler, event); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "webhook acknowledgment failed")
 		if rcv.logger != nil {
 			rcv.logger.ErrorContext(ctx, "webhook: failed to write provider acknowledgment",
 				slog.String("provider", provider),
@@ -335,6 +377,7 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	outcome = "success"
 
 	if rcv.logger != nil {
 		rcv.logger.DebugContext(ctx, "webhook: successfully processed and acknowledged",
