@@ -65,6 +65,25 @@ func TestHTTPClientRetriesAndReplaysRequestBody(t *testing.T) {
 	}
 }
 
+func TestHTTPClientCapsRetryAttemptsAtThree(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	client := NewHTTPClient(HTTPClientConfig{MaxAttempts: 10, RetryBaseDelay: time.Nanosecond})
+	req, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+	resp, err := client.Do(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("expected legacy cap of 3 attempts, got %d", got)
+	}
+}
+
 func TestHTTPClientHonorsConfiguredRetryAttempts(t *testing.T) {
 	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
