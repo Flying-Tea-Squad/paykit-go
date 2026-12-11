@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const instrumentationName = "github.com/Flying-Tea-Squad/paykit-go"
@@ -280,6 +281,9 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 
 		if idempotencyKey != "" {
+			if attemptReq.Header == nil {
+				attemptReq.Header = make(http.Header)
+			}
 			attemptReq.Header.Set(headerIdempotencyKey, idempotencyKey)
 		}
 
@@ -288,9 +292,12 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			attribute.String("http.method", attemptReq.Method),
 			attribute.Int("http.attempt", attempt),
 		}
-		attemptCtx, span := httpTracer.Start(ctx, "http.client.request")
+		attemptCtx, span := httpTracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
 		span.SetAttributes(attrs...)
 		attemptReq = attemptReq.WithContext(attemptCtx)
+		if attemptReq.Header == nil {
+			attemptReq.Header = make(http.Header)
+		}
 		otel.GetTextMapPropagator().Inject(attemptCtx, propagation.HeaderCarrier(attemptReq.Header))
 		started := time.Now()
 		c.dumpRequest(attemptReq)
@@ -310,8 +317,8 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		if statusCode != 0 {
 			resultAttrs = append(resultAttrs, attribute.Int("http.status_code", statusCode))
 		}
-		httpCalls.Add(ctx, 1, metric.WithAttributes(resultAttrs...))
-		httpLatency.Record(ctx, latency, metric.WithAttributes(resultAttrs...))
+		httpCalls.Add(attemptCtx, 1, metric.WithAttributes(resultAttrs...))
+		httpLatency.Record(attemptCtx, latency, metric.WithAttributes(resultAttrs...))
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
