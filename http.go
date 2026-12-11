@@ -17,6 +17,22 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+)
+
+const instrumentationName = "github.com/Flying-Tea-Squad/paykit-go"
+
+var (
+	httpTracer     = otel.Tracer(instrumentationName)
+	httpMeter      = otel.Meter(instrumentationName)
+	httpCalls, _   = httpMeter.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
+	httpLatency, _ = httpMeter.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
 )
 
 // IdempotencyPolicy controls how HTTPClient handles missing Idempotency-Key headers
@@ -265,9 +281,25 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 
 		if idempotencyKey != "" {
+			if attemptReq.Header == nil {
+				attemptReq.Header = make(http.Header)
+			}
 			attemptReq.Header.Set(headerIdempotencyKey, idempotencyKey)
 		}
 
+		attrs := []attribute.KeyValue{
+			attribute.String("payment.provider", attemptReq.URL.Hostname()),
+			attribute.String("http.method", attemptReq.Method),
+			attribute.Int("http.attempt", attempt),
+		}
+		attemptCtx, span := httpTracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
+		span.SetAttributes(attrs...)
+		attemptReq = attemptReq.WithContext(attemptCtx)
+		if attemptReq.Header == nil {
+			attemptReq.Header = make(http.Header)
+		}
+		otel.GetTextMapPropagator().Inject(attemptCtx, propagation.HeaderCarrier(attemptReq.Header))
+		started := time.Now()
 		c.dumpRequest(attemptReq)
 		c.logDebug("sending http request",
 			"method", attemptReq.Method,
@@ -276,6 +308,28 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		)
 
 		resp, err := client.Do(attemptReq)
+		latency := time.Since(started).Seconds()
+		statusCode := 0
+		if resp != nil {
+			statusCode = resp.StatusCode
+		}
+		resultAttrs := append([]attribute.KeyValue(nil), attrs...)
+		if statusCode != 0 {
+			resultAttrs = append(resultAttrs, attribute.Int("http.status_code", statusCode))
+		}
+		httpCalls.Add(attemptCtx, 1, metric.WithAttributes(resultAttrs...))
+		httpLatency.Record(attemptCtx, latency, metric.WithAttributes(resultAttrs...))
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		if statusCode != 0 {
+			span.SetAttributes(attribute.Int("http.status_code", statusCode))
+			if statusCode >= http.StatusInternalServerError {
+				span.SetStatus(codes.Error, http.StatusText(statusCode))
+			}
+		}
+		span.End()
 		if err == nil {
 			c.dumpResponse(resp)
 			c.logDebug("received http response",
