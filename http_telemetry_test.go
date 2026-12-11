@@ -91,6 +91,16 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 		if intAttrs["http.attempt"] != int64(i+1) {
 			t.Errorf("span %d has attempt=%d", i, intAttrs["http.attempt"])
 		}
+		wantStatus := int64(http.StatusServiceUnavailable)
+		if i == 1 {
+			wantStatus = http.StatusOK
+		}
+		if intAttrs["http.status_code"] != wantStatus {
+			t.Errorf("span %d status=%d want %d", i, intAttrs["http.status_code"], wantStatus)
+		}
+		if i == 0 && span.Status().Code.String() != "Error" {
+			t.Errorf("503 span status=%v", span.Status())
+		}
 	}
 
 	var metrics metricdata.ResourceMetrics
@@ -98,9 +108,13 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 		t.Fatalf("collect metrics: %v", err)
 	}
 	var foundRequestCount bool
+	var foundDuration bool
 	for _, scope := range metrics.ScopeMetrics {
 		for _, item := range scope.Metrics {
 			if item.Name != "paykit.http.client.requests" {
+				if item.Name == "paykit.http.client.duration" {
+					foundDuration = true
+				}
 				continue
 			}
 			foundRequestCount = true
@@ -118,5 +132,8 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 	}
 	if !foundRequestCount {
 		t.Fatal("HTTP request counter was not recorded")
+	}
+	if !foundDuration {
+		t.Fatal("HTTP duration histogram was not recorded")
 	}
 }
