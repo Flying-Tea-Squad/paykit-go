@@ -111,13 +111,18 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 		ErrorCode:         outcome.errorCode,
 		Raw:               raw,
 		Metadata: map[string]any{
-			"provider":         "airtel",
-			"reference":        reference,
-			"country":          country,
-			"currency":         currency,
-			"msisdn":           msisdn,
-			"provider_status":  strings.TrimSpace(airtelResp.Data.Transaction.Status),
-			"status_code":      firstNonEmpty(strings.TrimSpace(airtelResp.Data.Transaction.StatusCode), strings.TrimSpace(airtelResp.Status.Code)),
+			"provider":        "airtel",
+			"reference":       reference,
+			"country":         country,
+			"currency":        currency,
+			"msisdn":          msisdn,
+			"provider_status": strings.TrimSpace(airtelResp.Data.Transaction.Status),
+			"status_code": firstNonEmpty(
+				strings.TrimSpace(airtelResp.Data.Transaction.StatusCode),
+				strings.TrimSpace(airtelResp.Status.ResponseCode),
+				strings.TrimSpace(airtelResp.Status.ResultCode),
+				strings.TrimSpace(airtelResp.Status.Code),
+			),
 			"envelope_code":    strings.TrimSpace(airtelResp.Status.Code),
 			"envelope_success": airtelResp.Status.Success,
 		},
@@ -130,6 +135,10 @@ func (g *Gateway) Charge(ctx context.Context, req *paykit.ChargeRequest) (*payki
 // It maps a paykit.DisbursementRequest to Airtel's disbursement API. The
 // Airtel payload requires a PIN; provide it via req.Metadata["pin"] or
 // Config.DisbursementPIN. Accepted requests return StatusProcessing.
+//
+// Security: the PIN is sensitive. If provided via req.Metadata["pin"],
+// callers must not log or persist the request Metadata unredacted, since it
+// may expose the disbursement PIN. Prefer Config.DisbursementPIN where possible.
 func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest) (*paykit.DisbursementResponse, error) {
 	if g == nil || g.client == nil {
 		return nil, errors.New("airtel: gateway is not initialized")
@@ -221,13 +230,18 @@ func (g *Gateway) Disburse(ctx context.Context, req *paykit.DisbursementRequest)
 		ErrorCode:     outcome.errorCode,
 		Raw:           raw,
 		Metadata: map[string]any{
-			"provider":         "airtel",
-			"reference":        reference,
-			"country":          country,
-			"currency":         currency,
-			"msisdn":           msisdn,
-			"provider_status":  strings.TrimSpace(airtelResp.Data.Transaction.Status),
-			"status_code":      firstNonEmpty(strings.TrimSpace(airtelResp.Data.Transaction.StatusCode), strings.TrimSpace(airtelResp.Status.Code)),
+			"provider":        "airtel",
+			"reference":       reference,
+			"country":         country,
+			"currency":        currency,
+			"msisdn":          msisdn,
+			"provider_status": strings.TrimSpace(airtelResp.Data.Transaction.Status),
+			"status_code": firstNonEmpty(
+				strings.TrimSpace(airtelResp.Data.Transaction.StatusCode),
+				strings.TrimSpace(airtelResp.Status.ResponseCode),
+				strings.TrimSpace(airtelResp.Status.ResultCode),
+				strings.TrimSpace(airtelResp.Status.Code),
+			),
 			"envelope_code":    strings.TrimSpace(airtelResp.Status.Code),
 			"envelope_success": airtelResp.Status.Success,
 		},
@@ -370,21 +384,7 @@ func normalizeAirtelMSISDN(phone string, country string) (string, error) {
 		}
 	}
 	cleaned = strings.TrimLeft(cleaned, "0")
-	// If it was all zeros or too short/long, reject.
-	if len(cleaned) < 8 || len(cleaned) > 15 {
-		// try without aggressive left trim for cases like local numbers; keep digits-only original
-		onlyDigits := strings.TrimLeft(strings.TrimPrefix(strings.TrimSpace(trimmed), "+"), "0")
-		onlyDigits = strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' {
-				return r
-			}
-			return -1
-		}, onlyDigits)
-		if len(onlyDigits) < 8 || len(onlyDigits) > 15 {
-			return "", paykit.ErrInvalidPhoneNumberSentinel
-		}
-		cleaned = onlyDigits
-	}
+
 	// Strip the country calling code for the configured country so the payload
 	// carries the national significant number only (Airtel requirement).
 	if code, ok := countryCallingCode[country]; ok && strings.HasPrefix(cleaned, code) {
@@ -393,7 +393,7 @@ func normalizeAirtelMSISDN(phone string, country string) (string, error) {
 	if cleaned == "" {
 		return "", paykit.ErrInvalidPhoneNumberSentinel
 	}
-	if len(cleaned) < 8 || len(cleaned) > 15 {
+	if len(cleaned) < 7 || len(cleaned) > 15 {
 		return "", paykit.ErrInvalidPhoneNumberSentinel
 	}
 	return cleaned, nil
@@ -675,7 +675,12 @@ func extractAirtelErrorMessage(raw []byte) string {
 	}
 	if err := json.Unmarshal(raw, &env); err == nil {
 		msg := firstNonEmpty(strings.TrimSpace(env.Status.Message), strings.TrimSpace(env.Error.Message))
-		code := firstNonEmpty(strings.TrimSpace(env.Status.Code), strings.TrimSpace(env.Error.Code))
+		code := firstNonEmpty(
+			strings.TrimSpace(env.Status.ResponseCode),
+			strings.TrimSpace(env.Status.ResultCode),
+			strings.TrimSpace(env.Status.Code),
+			strings.TrimSpace(env.Error.Code),
+		)
 		switch {
 		case code != "" && msg != "":
 			return code + ": " + msg
