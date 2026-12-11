@@ -1,6 +1,11 @@
 package airtel
 
 // StatusEnvelope represents the top-level status object returned by Airtel Money API responses.
+//
+// In Collection and Disbursement responses, `code` is the HTTP status string
+// ("200", "400", "500"), while the product-specific error/success code
+// (DP008... / DP009...) is carried in `response_code` (with legacy
+// `result_code` for ESB... common codes).
 type StatusEnvelope struct {
 	// Code is the Airtel API status code (for example, "200").
 	Code string `json:"code"`
@@ -8,6 +13,11 @@ type StatusEnvelope struct {
 	Message string `json:"message"`
 	// Success reports whether Airtel Money accepted the request.
 	Success bool `json:"success"`
+	// ResponseCode is the product-specific error/success code (DP008... / DP009...)
+	// carried in status.response_code by Airtel's Collection and Disbursement APIs.
+	ResponseCode string `json:"response_code,omitempty"`
+	// ResultCode is the legacy product-specific code (ESB... common codes).
+	ResultCode string `json:"result_code,omitempty"`
 }
 
 // Subscriber represents a subscriber (payer) in a collection request.
