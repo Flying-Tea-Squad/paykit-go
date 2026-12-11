@@ -92,9 +92,26 @@ func TestWebhookReceiverEmitsTelemetryAndPropagatesContext(t *testing.T) {
 	for _, scope := range metrics.ScopeMetrics {
 		for _, item := range scope.Metrics {
 			if item.Name == "paykit.webhook.requests" {
-				return
+				data, ok := item.Data.(metricdata.Sum[int64])
+				if !ok || len(data.DataPoints) != 1 || data.DataPoints[0].Value != 1 {
+					t.Fatalf("unexpected webhook counter: %#v", item.Data)
+				}
+				attrs := data.DataPoints[0].Attributes.ToSlice()
+				hasProvider := false
+				for _, a := range attrs {
+					if a.Key == "webhook.provider" && a.Value.AsString() == "example" {
+						hasProvider = true
+					}
+				}
+				if !hasProvider {
+					t.Fatalf("missing provider metric attribute: %v", attrs)
+				}
+			}
+			if item.Name == "paykit.webhook.duration" {
+				if _, ok := item.Data.(metricdata.Histogram[float64]); !ok {
+					t.Fatalf("unexpected duration metric: %T", item.Data)
+				}
 			}
 		}
 	}
-	t.Fatal("webhook request counter was not recorded")
 }
