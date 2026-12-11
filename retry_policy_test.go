@@ -46,11 +46,21 @@ func TestRetryPolicyCopiesStatusesAndClampsInvalidBounds(t *testing.T) {
 	if c.retryPolicy.RetryableStatusCodes[0] != http.StatusBadGateway {
 		t.Fatal("status slice was not copied")
 	}
-	if c.retryPolicy.MinDelay > c.retryPolicy.MaxDelay {
-		t.Fatal("invalid delay bounds were not normalized")
+	if c.retryPolicy.MinDelay != 0 {
+		t.Fatalf("negative MinDelay was not clamped to 0: got %s", c.retryPolicy.MinDelay)
 	}
 	if c.retryPolicy.MaxAttempts != 1 {
 		t.Fatalf("MaxAttempts=1 changed: %d", c.retryPolicy.MaxAttempts)
+	}
+
+	clamped := NewHTTPClient(HTTPClientConfig{RetryPolicy: &RetryPolicy{
+		InitialDelay: time.Millisecond,
+		MinDelay:     10 * time.Millisecond,
+		MaxDelay:     time.Millisecond,
+		MaxAttempts:  2,
+	}})
+	if clamped.retryPolicy.MinDelay != time.Millisecond {
+		t.Fatalf("MinDelay > MaxDelay was not clamped to MaxDelay: got %s, want %s", clamped.retryPolicy.MinDelay, time.Millisecond)
 	}
 }
 
@@ -134,6 +144,12 @@ func TestRetryPolicyBackoffCancellationAndConcurrentClient(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("expected cancellation during backoff")
 	}
+	fastClient := NewHTTPClient(HTTPClientConfig{RetryPolicy: &RetryPolicy{
+		InitialDelay: time.Nanosecond,
+		MinDelay:     time.Nanosecond,
+		MaxDelay:     time.Nanosecond,
+		MaxAttempts:  3,
+	}})
 	const workers = 8
 	var wg sync.WaitGroup
 	wg.Add(workers)
@@ -141,7 +157,7 @@ func TestRetryPolicyBackoffCancellationAndConcurrentClient(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			r, _ := http.NewRequest(http.MethodGet, s.URL, nil)
-			resp, err := c.Do(context.Background(), r)
+			resp, err := fastClient.Do(context.Background(), r)
 			if err != nil {
 				t.Error(err)
 				return
@@ -150,4 +166,74 @@ func TestRetryPolicyBackoffCancellationAndConcurrentClient(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestRetryPolicyClampsRetryAfterHeader(t *testing.T) {
+	t.Run("caps Retry-After at MaxDelay", func(t *testing.T) {
+		var calls atomic.Int32
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if calls.Add(1) == 1 {
+				w.Header().Set("Retry-After", "120")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer s.Close()
+
+		c := NewHTTPClient(HTTPClientConfig{RetryPolicy: &RetryPolicy{
+			InitialDelay: time.Millisecond,
+			MinDelay:     time.Millisecond,
+			MaxDelay:     10 * time.Millisecond,
+			MaxAttempts:  2,
+		}})
+		req, _ := http.NewRequest(http.MethodGet, s.URL, nil)
+		start := time.Now()
+		resp, err := c.Do(context.Background(), req)
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("Do returned error: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("expected 2 attempts, got %d", got)
+		}
+		if elapsed > 500*time.Millisecond {
+			t.Fatalf("Retry-After was not capped at MaxDelay; elapsed %s", elapsed)
+		}
+	})
+
+	t.Run("floors Retry-After at MinDelay", func(t *testing.T) {
+		var calls atomic.Int32
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if calls.Add(1) == 1 {
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer s.Close()
+
+		c := NewHTTPClient(HTTPClientConfig{RetryPolicy: &RetryPolicy{
+			InitialDelay: time.Millisecond,
+			MinDelay:     20 * time.Millisecond,
+			MaxDelay:     time.Second,
+			MaxAttempts:  2,
+		}})
+		req, _ := http.NewRequest(http.MethodGet, s.URL, nil)
+		start := time.Now()
+		resp, err := c.Do(context.Background(), req)
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("Do returned error: %v", err)
+		}
+		_ = resp.Body.Close()
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("expected 2 attempts, got %d", got)
+		}
+		if elapsed < 20*time.Millisecond {
+			t.Fatalf("Retry-After was not floored at MinDelay; elapsed %s", elapsed)
+		}
+	})
 }
