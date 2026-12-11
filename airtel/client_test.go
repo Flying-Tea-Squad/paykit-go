@@ -195,8 +195,8 @@ func TestClientDisburseUsingFixtures(t *testing.T) {
 	defer server.Close()
 
 	gw := newTestGateway(t, server, &stubTokenProvider{token: "tok"}, Config{
-		Country:  "KE",
-		Currency: "KES",
+		Country:         "KE",
+		Currency:        "KES",
 		DisbursementPIN: "1234",
 	})
 	resp, err := gw.Disburse(context.Background(), &paykit.DisbursementRequest{
@@ -335,15 +335,15 @@ func TestClientQueryStatusErrorParsing(t *testing.T) {
 			defer server.Close()
 
 			gw := newTestGateway(t, server, &stubTokenProvider{token: "tok"}, Config{
-				Country:  "KE",
-				Currency: "KES",
+				Country:         "KE",
+				Currency:        "KES",
 				DisbursementPIN: "1234",
 			})
 			_, err := gw.Disburse(context.Background(), &paykit.DisbursementRequest{
-				Amount:   paykit.NewMoney(1000, "KES"),
-				Phone:    "0712345678",
+				Amount:    paykit.NewMoney(1000, "KES"),
+				Phone:     "0712345678",
 				Reference: "err-001",
-				Metadata: map[string]string{"pin": "1234"},
+				Metadata:  map[string]string{"pin": "1234"},
 			})
 			if err == nil {
 				t.Fatal("expected an error")
@@ -378,9 +378,9 @@ func TestClientHeadersAndSerialization(t *testing.T) {
 
 	gw := newTestGateway(t, server, &stubTokenProvider{token: "tok"}, Config{Country: "UG", Currency: "UGX"})
 	_, err := gw.Charge(context.Background(), &paykit.ChargeRequest{
-		Amount:     paykit.NewMoney(150050, "UGX"),
-		Phone:      "+256 701 234 567",
-		Reference:  "order-ug-001",
+		Amount:    paykit.NewMoney(150050, "UGX"),
+		Phone:     "+256 701 234 567",
+		Reference: "order-ug-001",
 	})
 	if err != nil {
 		t.Fatalf("Charge error: %v", err)
