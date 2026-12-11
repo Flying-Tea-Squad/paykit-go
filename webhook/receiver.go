@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var (
@@ -237,14 +238,18 @@ func (rcv *Receiver) writeAcknowledgment(
 func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(r.Header))
-	ctx, span := webhookTracer.Start(ctx, "webhook.process")
+	ctx, span := webhookTracer.Start(ctx, "webhook.process", trace.WithSpanKind(trace.SpanKindServer))
 	r = r.WithContext(ctx)
 	started := time.Now()
 	provider := ""
 	outcome := "error"
 	defer func() {
+		metricProvider := provider
+		if _, ok := rcv.Handler(provider); !ok {
+			metricProvider = "unknown"
+		}
 		attrs := metric.WithAttributes(
-			attribute.String("webhook.provider", provider),
+			attribute.String("webhook.provider", metricProvider),
 			attribute.String("webhook.outcome", outcome),
 		)
 		webhookCalls.Add(ctx, 1, attrs)
