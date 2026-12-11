@@ -193,6 +193,20 @@ func TestGatewayChargeSuccessDrivenByStatusCodeAndTransactionStatus(t *testing.T
 			wantStatus: paykit.StatusUnknown,
 			wantErr:    paykit.ErrProcessingError,
 		},
+		{
+			name:       "transaction TA with envelope not success => unknown (non-terminal)",
+			body:       `{"status":{"code":"400","success":false,"message":"rejected"},"data":{"transaction":{"id":"t10","status":"TA","statusCode":"DP00800001005"}}}`,
+			wantOK:     false,
+			wantStatus: paykit.StatusUnknown,
+			wantErr:    paykit.ErrProcessingError,
+		},
+		{
+			name:       "transaction TIP with envelope not success => processing for collection",
+			body:       `{"status":{"code":"400","success":false,"message":"rejected"},"data":{"transaction":{"id":"t11","status":"TIP","statusCode":"DP00800001005"}}}`,
+			wantOK:     false,
+			wantStatus: paykit.StatusProcessing,
+			wantErr:    paykit.ErrProcessingError,
+		},
 	}
 
 	for _, tt := range tests {
