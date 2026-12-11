@@ -156,7 +156,7 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 	}
 	policy := RetryPolicy{
 		InitialDelay: retryBaseDelay,
-		MinDelay:     defaultRetryMinDelay,
+		MinDelay:     min(defaultRetryMinDelay, retryBaseDelay),
 		MaxDelay:     defaultRetryMaxDelay,
 		MaxAttempts:  maxAttempts,
 	}
@@ -297,6 +297,9 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 	}
 	if policy.MaxDelay <= 0 {
 		policy.MaxDelay = defaultRetryMaxDelay
+	}
+	if policy.MinDelay > policy.MaxDelay {
+		policy.MinDelay = policy.MaxDelay
 	}
 
 	canRetry := c.isRetryableMethod(req.Method, idempotencyKey)
