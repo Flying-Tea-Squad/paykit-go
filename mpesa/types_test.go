@@ -47,7 +47,7 @@ func TestQRCodeSerialization(t *testing.T) {
 		Amount:         1,
 		TrxCode:        "BG",
 		CPI:            "373132",
-		Size:           "300",
+		Size:           300,
 	}
 
 	data, err := json.Marshal(req)
