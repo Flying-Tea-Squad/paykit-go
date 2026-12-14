@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import tempfile
@@ -523,6 +524,34 @@ class TestPortalHelpers(unittest.TestCase):
 
 
 class TestCLI(unittest.TestCase):
+    @contextlib.contextmanager
+    def _mock_cli_runtime(
+        self,
+        *,
+        sidebar_items: list[SidebarItem],
+        sections: list[DocSection] | None = None,
+    ):
+        fake_pw = mock.MagicMock()
+        fake_browser = mock.MagicMock()
+        fake_context = mock.MagicMock()
+        fake_page = mock.MagicMock()
+        fake_browser.new_context.return_value = fake_context
+        fake_context.new_page.return_value = fake_page
+
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = fake_pw
+        cm.__exit__.return_value = False
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(cli_mod, "sync_playwright", return_value=cm))
+            stack.enter_context(mock.patch.object(cli_mod, "launch_browser", return_value=fake_browser))
+            stack.enter_context(mock.patch.object(cli_mod, "install_login_helpers"))
+            stack.enter_context(mock.patch.object(cli_mod, "wait_for_manual_login", return_value=fake_page))
+            stack.enter_context(mock.patch.object(cli_mod, "discover_sidebar_items", return_value=sidebar_items))
+            if sections is not None:
+                stack.enter_context(mock.patch.object(cli_mod, "fetch_all_sections", return_value=sections))
+            yield fake_browser
+
     def test_build_parser_defaults_and_sections(self) -> None:
         parser = cli_mod.build_parser()
         args = parser.parse_args(["--section", "Auth", "--section", "KYC", "--concurrency", "2"])
@@ -532,30 +561,12 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(args.concurrency, 2)
 
     def test_main_returns_nonzero_when_no_sections_downloaded(self) -> None:
-        fake_pw = mock.MagicMock()
-        fake_browser = mock.MagicMock()
-        fake_context = mock.MagicMock()
-        fake_page = mock.MagicMock()
-        fake_browser.new_context.return_value = fake_context
-        fake_context.new_page.return_value = fake_page
-
-        cm = mock.MagicMock()
-        cm.__enter__.return_value = fake_pw
-        cm.__exit__.return_value = False
-
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "out"
-            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
-                cli_mod, "launch_browser", return_value=fake_browser
-            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
-                cli_mod, "wait_for_manual_login", return_value=fake_page
-            ), mock.patch.object(
-                cli_mod,
-                "discover_sidebar_items",
-                return_value=[SidebarItem(group="", title="Auth", index=0)],
-            ), mock.patch.object(
-                cli_mod, "fetch_all_sections", return_value=[]
-            ):
+            with self._mock_cli_runtime(
+                sidebar_items=[SidebarItem(group="", title="Auth", index=0)],
+                sections=[],
+            ) as fake_browser:
                 rc = cli_mod.main(["--output", str(out_dir)])
 
             self.assertEqual(rc, 1)
@@ -563,26 +574,9 @@ class TestCLI(unittest.TestCase):
             fake_browser.close.assert_called_once()
 
     def test_main_returns_nonzero_when_sidebar_empty(self) -> None:
-        fake_pw = mock.MagicMock()
-        fake_browser = mock.MagicMock()
-        fake_context = mock.MagicMock()
-        fake_page = mock.MagicMock()
-        fake_browser.new_context.return_value = fake_context
-        fake_context.new_page.return_value = fake_page
-
-        cm = mock.MagicMock()
-        cm.__enter__.return_value = fake_pw
-        cm.__exit__.return_value = False
-
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "out"
-            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
-                cli_mod, "launch_browser", return_value=fake_browser
-            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
-                cli_mod, "wait_for_manual_login", return_value=fake_page
-            ), mock.patch.object(
-                cli_mod, "discover_sidebar_items", return_value=[]
-            ):
+            with self._mock_cli_runtime(sidebar_items=[]) as fake_browser:
                 rc = cli_mod.main(["--output", str(out_dir)])
 
             self.assertEqual(rc, 1)
@@ -590,17 +584,6 @@ class TestCLI(unittest.TestCase):
             fake_browser.close.assert_called_once()
 
     def test_main_writes_sections_and_index_on_success(self) -> None:
-        fake_pw = mock.MagicMock()
-        fake_browser = mock.MagicMock()
-        fake_context = mock.MagicMock()
-        fake_page = mock.MagicMock()
-        fake_browser.new_context.return_value = fake_context
-        fake_context.new_page.return_value = fake_page
-
-        cm = mock.MagicMock()
-        cm.__enter__.return_value = fake_pw
-        cm.__exit__.return_value = False
-
         section = DocSection(
             title="Authorization",
             slug="authorization",
@@ -610,17 +593,10 @@ class TestCLI(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "out"
-            with mock.patch("playwright.sync_api.sync_playwright", return_value=cm), mock.patch.object(
-                cli_mod, "launch_browser", return_value=fake_browser
-            ), mock.patch.object(cli_mod, "install_login_helpers"), mock.patch.object(
-                cli_mod, "wait_for_manual_login", return_value=fake_page
-            ), mock.patch.object(
-                cli_mod,
-                "discover_sidebar_items",
-                return_value=[SidebarItem(group="", title="Authorization", index=0)],
-            ), mock.patch.object(
-                cli_mod, "fetch_all_sections", return_value=[section]
-            ):
+            with self._mock_cli_runtime(
+                sidebar_items=[SidebarItem(group="", title="Authorization", index=0)],
+                sections=[section],
+            ) as fake_browser:
                 rc = cli_mod.main(["--output", str(out_dir), "--country", "KE"])
 
             self.assertEqual(rc, 0)
