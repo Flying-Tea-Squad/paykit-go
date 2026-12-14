@@ -1,0 +1,8 @@
+{
+  "ResponseCode": "0",
+  "ResponseDescription": "The service request has been accepted successsfully",
+  "MerchantRequestID": "22205-34066-2",
+  "CheckoutRequestID": "ws_CO_13012021093521236558",
+  "ResultCode": "1037",
+  "ResultDesc": "DS timeout user cannot be reached"
+}
