@@ -23,9 +23,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const webhookInstrumentationName = "github.com/Flying-Tea-Squad/paykit-go/webhook"
+
 var (
-	webhookTracer     = otel.Tracer("github.com/Flying-Tea-Squad/paykit-go/webhook")
-	webhookMeter      = otel.Meter("github.com/Flying-Tea-Squad/paykit-go/webhook")
+	webhookTracer     = otel.Tracer(webhookInstrumentationName)
+	webhookMeter      = otel.Meter(webhookInstrumentationName)
 	webhookCalls, _   = webhookMeter.Int64Counter("paykit.webhook.requests", metric.WithDescription("Number of inbound webhook requests"))
 	webhookLatency, _ = webhookMeter.Float64Histogram("paykit.webhook.duration", metric.WithUnit("s"), metric.WithDescription("Duration of webhook processing"))
 )
@@ -43,14 +45,18 @@ type EventHandler func(ctx context.Context, event *paykit.Event) error
 //
 // Concurrency: Receiver is safe for concurrent use across multiple goroutines.
 type Receiver struct {
-	routes        map[string]paykit.WebhookHandler
-	eventHandler  EventHandler
-	logger        *slog.Logger
-	maxBodyBytes  int64
-	pathPrefix    string
-	routeMatcher  RouteMatcher
-	acknowledgers map[string]Acknowledger
-	mu            sync.RWMutex
+	routes         map[string]paykit.WebhookHandler
+	eventHandler   EventHandler
+	logger         *slog.Logger
+	maxBodyBytes   int64
+	pathPrefix     string
+	routeMatcher   RouteMatcher
+	acknowledgers  map[string]Acknowledger
+	tracer         trace.Tracer
+	webhookCalls   metric.Int64Counter
+	webhookLatency metric.Float64Histogram
+	propagator     propagation.TextMapPropagator
+	mu             sync.RWMutex
 }
 
 // NewReceiver creates a new WebhookReceiver HTTP handler configured with the given provider routes
@@ -236,9 +242,26 @@ func (rcv *Receiver) writeAcknowledgment(
 //   - Dispatches the verified event to the configured eventHandler.
 //   - Writes HTTP status codes, Content-Type headers, and JSON responses to w.
 func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	propagator := rcv.propagator
+	if propagator == nil {
+		propagator = otel.GetTextMapPropagator()
+	}
+	tracer := rcv.tracer
+	if tracer == nil {
+		tracer = webhookTracer
+	}
+	calls := rcv.webhookCalls
+	if calls == nil {
+		calls = webhookCalls
+	}
+	latencyHist := rcv.webhookLatency
+	if latencyHist == nil {
+		latencyHist = webhookLatency
+	}
+
 	ctx := r.Context()
-	ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(r.Header))
-	ctx, span := webhookTracer.Start(ctx, "webhook.process", trace.WithSpanKind(trace.SpanKindServer))
+	ctx = propagator.Extract(ctx, propagation.HeaderCarrier(r.Header))
+	ctx, span := tracer.Start(ctx, "webhook.process", trace.WithSpanKind(trace.SpanKindServer))
 	r = r.WithContext(ctx)
 	started := time.Now()
 	provider := ""
@@ -252,8 +275,8 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			attribute.String("webhook.provider", metricProvider),
 			attribute.String("webhook.outcome", outcome),
 		)
-		webhookCalls.Add(ctx, 1, attrs)
-		webhookLatency.Record(ctx, time.Since(started).Seconds(), attrs)
+		calls.Add(ctx, 1, attrs)
+		latencyHist.Record(ctx, time.Since(started).Seconds(), attrs)
 		span.End()
 	}()
 
