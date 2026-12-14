@@ -107,6 +107,18 @@ type HTTPClientConfig struct {
 	// gateways may result in duplicate charges or disbursements if requests are replayed after transient
 	// transport drops or upstream 5xx errors. Defaults to false.
 	AllowMutatingRetries bool
+
+	// TracerProvider is an optional OpenTelemetry TracerProvider for outbound HTTP spans.
+	// When nil, the global OpenTelemetry TracerProvider is used.
+	TracerProvider trace.TracerProvider
+
+	// MeterProvider is an optional OpenTelemetry MeterProvider for outbound HTTP metrics.
+	// When nil, the global OpenTelemetry MeterProvider is used.
+	MeterProvider metric.MeterProvider
+
+	// TextMapPropagator is an optional OpenTelemetry TextMapPropagator for trace context injection.
+	// When nil, the global OpenTelemetry TextMapPropagator is used.
+	TextMapPropagator propagation.TextMapPropagator
 }
 
 // HTTPClient executes HTTP requests for payment provider clients with production-ready defaults,
@@ -123,6 +135,10 @@ type HTTPClient struct {
 	retryBaseDelay       time.Duration
 	idempotencyPolicy    IdempotencyPolicy
 	allowMutatingRetries bool
+	tracer               trace.Tracer
+	httpCalls            metric.Int64Counter
+	httpLatency          metric.Float64Histogram
+	propagator           propagation.TextMapPropagator
 }
 
 // NewHTTPClient creates a configured HTTP client suitable for payment gateway transport operations.
@@ -166,6 +182,19 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		logger = slog.New(NewScrubbingHandler(config.Logger.Handler(), scrubber))
 	}
 
+	var tracer trace.Tracer
+	if config.TracerProvider != nil {
+		tracer = config.TracerProvider.Tracer(instrumentationName)
+	}
+
+	var calls metric.Int64Counter
+	var latency metric.Float64Histogram
+	if config.MeterProvider != nil {
+		m := config.MeterProvider.Meter(instrumentationName)
+		calls, _ = m.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
+		latency, _ = m.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
+	}
+
 	return &HTTPClient{
 		client: &http.Client{
 			Timeout:   requestTimeout,
@@ -178,6 +207,10 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		retryBaseDelay:       retryBaseDelay,
 		idempotencyPolicy:    config.IdempotencyPolicy,
 		allowMutatingRetries: config.AllowMutatingRetries,
+		tracer:               tracer,
+		httpCalls:            calls,
+		httpLatency:          latency,
+		propagator:           config.TextMapPropagator,
 	}
 }
 
@@ -292,13 +325,30 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			attribute.String("http.method", attemptReq.Method),
 			attribute.Int("http.attempt", attempt),
 		}
-		attemptCtx, span := httpTracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
+		tracer := c.tracer
+		if tracer == nil {
+			tracer = httpTracer
+		}
+		propagator := c.propagator
+		if propagator == nil {
+			propagator = otel.GetTextMapPropagator()
+		}
+		calls := c.httpCalls
+		if calls == nil {
+			calls = httpCalls
+		}
+		latencyHist := c.httpLatency
+		if latencyHist == nil {
+			latencyHist = httpLatency
+		}
+
+		attemptCtx, span := tracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
 		span.SetAttributes(attrs...)
 		attemptReq = attemptReq.WithContext(attemptCtx)
 		if attemptReq.Header == nil {
 			attemptReq.Header = make(http.Header)
 		}
-		otel.GetTextMapPropagator().Inject(attemptCtx, propagation.HeaderCarrier(attemptReq.Header))
+		propagator.Inject(attemptCtx, propagation.HeaderCarrier(attemptReq.Header))
 		started := time.Now()
 		c.dumpRequest(attemptReq)
 		c.logDebug("sending http request",
@@ -317,15 +367,15 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		if statusCode != 0 {
 			resultAttrs = append(resultAttrs, attribute.Int("http.status_code", statusCode))
 		}
-		httpCalls.Add(attemptCtx, 1, metric.WithAttributes(resultAttrs...))
-		httpLatency.Record(attemptCtx, latency, metric.WithAttributes(resultAttrs...))
+		calls.Add(attemptCtx, 1, metric.WithAttributes(resultAttrs...))
+		latencyHist.Record(attemptCtx, latency, metric.WithAttributes(resultAttrs...))
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
 		}
 		if statusCode != 0 {
 			span.SetAttributes(attribute.Int("http.status_code", statusCode))
-			if statusCode >= http.StatusInternalServerError {
+			if statusCode >= http.StatusBadRequest {
 				span.SetStatus(codes.Error, http.StatusText(statusCode))
 			}
 		}
