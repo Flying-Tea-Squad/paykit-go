@@ -14,6 +14,7 @@ import (
 
 	paykit "github.com/Flying-Tea-Squad/paykit-go"
 	"github.com/Flying-Tea-Squad/paykit-go/webhook"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -324,13 +325,19 @@ func TestWebhookReceiverEmitsTelemetryAndPropagatesContext(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("expected 200 response, got %d: %s", resp.Code, resp.Body.String())
 	}
-	if !trace.SpanContextFromContext(eventContext).IsValid() {
+	eventSpanCtx := trace.SpanContextFromContext(eventContext)
+	if !eventSpanCtx.IsValid() {
 		t.Fatal("event handler did not receive the webhook span context")
 	}
 
 	spans := tp.Ended()
 	if len(spans) != 1 || spans[0].Name != "webhook.process" {
 		t.Fatalf("expected one webhook.process span, got %#v", spans)
+	}
+	if eventSpanCtx.SpanID() != spans[0].Context.SpanID() || eventSpanCtx.TraceID() != spans[0].Context.TraceID() {
+		t.Fatalf("event handler span context = %s/%s, want child span %s/%s",
+			eventSpanCtx.TraceID(), eventSpanCtx.SpanID(),
+			spans[0].Context.TraceID(), spans[0].Context.SpanID())
 	}
 	if spans[0].Kind != trace.SpanKindServer {
 		t.Errorf("expected SpanKindServer, got %v", spans[0].Kind)
@@ -471,4 +478,54 @@ func TestWebhookReceiverDefaultNoOpTelemetry(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("expected 200 response, got %d: %s", resp.Code, resp.Body.String())
 	}
+}
+
+func TestWebhookReceiverGlobalOpenTelemetryFallback(t *testing.T) {
+	prevTP := otel.GetTracerProvider()
+	prevMP := otel.GetMeterProvider()
+	prevProp := otel.GetTextMapPropagator()
+	defer func() {
+		otel.SetTracerProvider(prevTP)
+		otel.SetMeterProvider(prevMP)
+		otel.SetTextMapPropagator(prevProp)
+	}()
+
+	tp := &recordingTracerProvider{}
+	mp := newRecordingMeterProvider()
+	otel.SetTracerProvider(tp)
+	otel.SetMeterProvider(mp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	var eventContext context.Context
+	receiver := webhook.NewReceiver(
+		map[string]paykit.WebhookHandler{"example": telemetryWebhookHandler{}},
+		func(ctx context.Context, _ *paykit.Event) error {
+			eventContext = ctx
+			return nil
+		},
+	)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/example", strings.NewReader(`{}`))
+	req.Header.Set("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01")
+	resp := httptest.NewRecorder()
+	receiver.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("expected 200 response, got %d: %s", resp.Code, resp.Body.String())
+	}
+
+	spans := tp.Ended()
+	if len(spans) != 1 || spans[0].Name != "webhook.process" {
+		t.Fatalf("expected one webhook.process span via global fallback, got %#v", spans)
+	}
+	if got := spans[0].Parent.TraceID().String(); got != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("webhook span did not continue incoming trace: got parent trace %q", got)
+	}
+	eventSpanCtx := trace.SpanContextFromContext(eventContext)
+	if !eventSpanCtx.IsValid() || eventSpanCtx.SpanID() != spans[0].Context.SpanID() || eventSpanCtx.TraceID() != spans[0].Context.TraceID() {
+		t.Fatalf("event handler span context = %s/%s, want child span %s/%s",
+			eventSpanCtx.TraceID(), eventSpanCtx.SpanID(),
+			spans[0].Context.TraceID(), spans[0].Context.SpanID())
+	}
+
+	assertWebhookMetrics(t, mp, "example", "success")
 }
