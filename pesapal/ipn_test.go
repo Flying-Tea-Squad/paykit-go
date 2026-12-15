@@ -109,7 +109,7 @@ func TestRegisterIPN(t *testing.T) {
 		srv := newMockPesapalServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(pesapal.IPNRegistrationResponse{
-				Error: &pesapal.PesapalError{
+				Error: &pesapal.APIError{
 					Code:    "invalid_url",
 					Message: "Invalid IPN URL",
 				},
@@ -352,7 +352,7 @@ func TestParseAndVerifyErrors(t *testing.T) {
 		if strings.Contains(r.URL.RawQuery, "trk-api-err") {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(pesapal.TransactionStatusResponse{
-				Error: &pesapal.PesapalError{
+				Error: &pesapal.APIError{
 					Code:    "transaction_not_found",
 					Message: "Transaction not found",
 				},
@@ -399,10 +399,10 @@ func TestParseAndVerifyErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("status endpoint PesapalError", func(t *testing.T) {
+	t.Run("status endpoint APIError", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/ipn", strings.NewReader(`{"OrderTrackingId":"trk-api-err"}`))
 		if _, err := client.ParseAndVerify(req); err == nil {
-			t.Fatal("ParseAndVerify() expected error for PesapalError from status endpoint, got nil")
+			t.Fatal("ParseAndVerify() expected error for APIError from status endpoint, got nil")
 		}
 	})
 

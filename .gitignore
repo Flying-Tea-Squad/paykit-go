@@ -1,0 +1,8 @@
+# Local third-party reference documentation (not committed to the repository)
+.reference/
+
+# Local Python virtual environments and caches
+.venv/
+__pycache__/
+*.pyc
+

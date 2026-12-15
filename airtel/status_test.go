@@ -489,8 +489,9 @@ func TestGatewayQueryStatusEdgeCasesAndGuards(t *testing.T) {
 		defer server.Close()
 
 		gw := newTestStatusGateway(t, server, &stubTokenProvider{token: "tok"}, Config{})
-		//nolint:staticcheck // SA1012: intentionally testing nil context fallback
-		resp, err := gw.QueryStatus(nil, &paykit.StatusRequest{TransactionID: "txn-nil-ctx"})
+		// nilCtx exercises QueryStatus's nil-context fallback.
+		var nilCtx context.Context
+		resp, err := gw.QueryStatus(nilCtx, &paykit.StatusRequest{TransactionID: "txn-nil-ctx"})
 		if err != nil {
 			t.Fatalf("QueryStatus(nil, ...) unexpected error: %v", err)
 		}

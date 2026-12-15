@@ -151,7 +151,7 @@ func TestTokenManagerErrorResponses(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(AuthResponse{
-				Error: &PesapalError{
+				Error: &APIError{
 					ErrorType: "api_error",
 					Code:      "invalid_consumer_key_or_secret",
 					Message:   "Invalid consumer key or secret",
@@ -163,7 +163,7 @@ func TestTokenManagerErrorResponses(t *testing.T) {
 
 		tm := NewTokenManager(nil, "bad-key", "bad-secret", srv.URL)
 		if _, err := tm.GetAccessToken(context.Background()); err == nil {
-			t.Fatal("GetAccessToken() expected error for PesapalError payload, got nil")
+			t.Fatal("GetAccessToken() expected error for APIError payload, got nil")
 		}
 	})
 
