@@ -103,10 +103,14 @@ func TestClientChargeUsingFixtures(t *testing.T) {
 
 				bodyBytes, err := io.ReadAll(r.Body)
 				if err != nil {
-					t.Fatalf("read request body: %v", err)
+					t.Errorf("read request body: %v", err)
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
 				}
 				if err := json.Unmarshal(bodyBytes, &gotBody); err != nil {
-					t.Fatalf("decode request body: %v", err)
+					t.Errorf("decode request body: %v", err)
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
 				}
 
 				if tt.assertRequest != nil {
@@ -183,10 +187,14 @@ func TestClientDisburseUsingFixtures(t *testing.T) {
 
 		bodyBytes, err := io.ReadAll(r.Body)
 		if err != nil {
-			t.Fatalf("read request body: %v", err)
+			t.Errorf("read request body: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
 		if err := json.Unmarshal(bodyBytes, &gotBody); err != nil {
-			t.Fatalf("decode request body: %v", err)
+			t.Errorf("decode request body: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -298,7 +306,8 @@ func TestClientQueryStatusUsingFixtures(t *testing.T) {
 	}
 }
 
-func TestClientQueryStatusErrorParsing(t *testing.T) {
+func runErrorParsingCases(t *testing.T, malformedWant string, call func(gw *Gateway) error) {
+	t.Helper()
 	tests := []struct {
 		name          string
 		statusCode    int
@@ -321,15 +330,15 @@ func TestClientQueryStatusErrorParsing(t *testing.T) {
 			name:          "malformed json",
 			statusCode:    http.StatusOK,
 			body:          `{not-json`,
-			wantErrSubstr: "decode response",
+			wantErrSubstr: malformedWant,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.statusCode)
 				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.statusCode)
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer server.Close()
@@ -339,12 +348,7 @@ func TestClientQueryStatusErrorParsing(t *testing.T) {
 				Currency:        "KES",
 				DisbursementPIN: "1234",
 			})
-			_, err := gw.Disburse(context.Background(), &paykit.DisbursementRequest{
-				Amount:    paykit.NewMoney(1000, "KES"),
-				Phone:     "0712345678",
-				Reference: "err-001",
-				Metadata:  map[string]string{"pin": "1234"},
-			})
+			err := call(gw)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -353,6 +357,27 @@ func TestClientQueryStatusErrorParsing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClientQueryStatusErrorParsing(t *testing.T) {
+	runErrorParsingCases(t, "failed to decode status response", func(gw *Gateway) error {
+		_, err := gw.QueryStatus(context.Background(), &paykit.StatusRequest{
+			TransactionID: "err-001",
+		})
+		return err
+	})
+}
+
+func TestClientDisburseErrorParsing(t *testing.T) {
+	runErrorParsingCases(t, "decode response", func(gw *Gateway) error {
+		_, err := gw.Disburse(context.Background(), &paykit.DisbursementRequest{
+			Amount:    paykit.NewMoney(1000, "KES"),
+			Phone:     "0712345678",
+			Reference: "err-001",
+			Metadata:  map[string]string{"pin": "1234"},
+		})
+		return err
+	})
 }
 
 func TestClientHeadersAndSerialization(t *testing.T) {
