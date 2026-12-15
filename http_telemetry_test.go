@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -274,10 +276,10 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 	mp := newRecordingMeterProvider()
 
 	attempts := 0
-	var receivedTraceparent string
+	var receivedTraceparents []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempts++
-		receivedTraceparent = r.Header.Get("traceparent")
+		receivedTraceparents = append(receivedTraceparents, r.Header.Get("traceparent"))
 		if attempts == 1 {
 			http.Error(w, "retry", http.StatusServiceUnavailable)
 			return
@@ -303,17 +305,25 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 		t.Fatalf("Do returned error: %v", err)
 	}
 	_ = resp.Body.Close()
-	if receivedTraceparent == "" {
-		t.Fatal("HTTP request did not propagate trace context")
-	}
 
 	spans := tp.Ended()
 	if len(spans) != 2 {
 		t.Fatalf("expected 2 attempt spans, got %d", len(spans))
 	}
+	if len(receivedTraceparents) != 2 {
+		t.Fatalf("expected 2 received traceparent headers, got %d", len(receivedTraceparents))
+	}
 	for i, span := range spans {
+		if span.Name != "http.client.request" {
+			t.Errorf("span %d Name=%q, want %q", i, span.Name, "http.client.request")
+		}
 		if span.Kind != trace.SpanKindClient {
 			t.Errorf("span %d kind=%v, want client", i, span.Kind)
+		}
+		wantTraceID := span.Context.TraceID().String()
+		wantSpanID := span.Context.SpanID().String()
+		if !strings.Contains(receivedTraceparents[i], wantTraceID) || !strings.Contains(receivedTraceparents[i], wantSpanID) {
+			t.Errorf("attempt %d traceparent=%q does not contain traceID=%q and spanID=%q", i, receivedTraceparents[i], wantTraceID, wantSpanID)
 		}
 		attrs, intAttrs := spanAttrMaps(span.Attributes)
 		if attrs["http.method"] != http.MethodGet || attrs["payment.provider"] == "" {
@@ -336,13 +346,38 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 		}
 	}
 
+	assertHTTPMetricAttrs := func(t *testing.T, label string, idx int, attrs []attribute.KeyValue) {
+		t.Helper()
+		strAttrs, intAttrs := spanAttrMaps(attrs)
+		if strAttrs["http.method"] != http.MethodGet {
+			t.Errorf("%s point %d http.method=%q, want GET", label, idx, strAttrs["http.method"])
+		}
+		if strAttrs["payment.provider"] == "" {
+			t.Errorf("%s point %d missing payment.provider", label, idx)
+		}
+		if intAttrs["http.attempt"] != int64(idx+1) {
+			t.Errorf("%s point %d http.attempt=%d, want %d", label, idx, intAttrs["http.attempt"], idx+1)
+		}
+		wantStatus := int64(http.StatusServiceUnavailable)
+		if idx == 1 {
+			wantStatus = http.StatusOK
+		}
+		if intAttrs["http.status_code"] != wantStatus {
+			t.Errorf("%s point %d http.status_code=%d, want %d", label, idx, intAttrs["http.status_code"], wantStatus)
+		}
+	}
+
 	reqPoints, ok := mp.CounterPoints("paykit.http.client.requests")
 	if !ok {
 		t.Fatal("HTTP request counter was not recorded")
 	}
+	if len(reqPoints) != 2 {
+		t.Fatalf("expected 2 request counter points, got %d", len(reqPoints))
+	}
 	var totalCount int64
-	for _, pt := range reqPoints {
+	for i, pt := range reqPoints {
 		totalCount += pt.Value
+		assertHTTPMetricAttrs(t, "requests", i, pt.Attrs)
 	}
 	if totalCount != 2 {
 		t.Fatalf("expected request counter total 2, got %d", totalCount)
@@ -359,6 +394,7 @@ func TestHTTPClientEmitsOpenTelemetrySpansAndMetrics(t *testing.T) {
 		if pt.Value < 0 {
 			t.Errorf("duration point %d negative: %v", i, pt.Value)
 		}
+		assertHTTPMetricAttrs(t, "duration", i, pt.Attrs)
 	}
 }
 
@@ -485,5 +521,72 @@ func TestHTTPClientDefaultNoOpTelemetry(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+	}
+}
+
+func TestHTTPClientGlobalOpenTelemetryFallback(t *testing.T) {
+	prevTP := otel.GetTracerProvider()
+	prevMP := otel.GetMeterProvider()
+	prevProp := otel.GetTextMapPropagator()
+	defer func() {
+		otel.SetTracerProvider(prevTP)
+		otel.SetMeterProvider(prevMP)
+		otel.SetTextMapPropagator(prevProp)
+	}()
+
+	tp := &recordingTracerProvider{}
+	mp := newRecordingMeterProvider()
+	otel.SetTracerProvider(tp)
+	otel.SetMeterProvider(mp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	var receivedTraceparent string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedTraceparent = r.Header.Get("traceparent")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := paykit.NewHTTPClient(paykit.HTTPClientConfig{
+		MaxAttempts: 1,
+	})
+	client.SetTransport(server.Client().Transport)
+
+	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Do returned error: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	spans := tp.Ended()
+	if len(spans) != 1 || spans[0].Name != "http.client.request" {
+		t.Fatalf("expected 1 http.client.request span via global fallback, got %#v", spans)
+	}
+	if !strings.Contains(receivedTraceparent, spans[0].Context.TraceID().String()) ||
+		!strings.Contains(receivedTraceparent, spans[0].Context.SpanID().String()) {
+		t.Fatalf("traceparent %q did not carry global span %s/%s",
+			receivedTraceparent, spans[0].Context.TraceID().String(), spans[0].Context.SpanID().String())
+	}
+
+	reqPoints, ok := mp.CounterPoints("paykit.http.client.requests")
+	if !ok || len(reqPoints) != 1 || reqPoints[0].Value != 1 {
+		t.Fatalf("expected 1 counter point via global fallback, got %#v (ok=%v)", reqPoints, ok)
+	}
+	strAttrs, intAttrs := spanAttrMaps(reqPoints[0].Attrs)
+	if strAttrs["http.method"] != http.MethodGet || strAttrs["payment.provider"] == "" || intAttrs["http.status_code"] != http.StatusOK {
+		t.Fatalf("unexpected counter attrs: str=%v int=%v", strAttrs, intAttrs)
+	}
+
+	durPoints, ok := mp.HistogramPoints("paykit.http.client.duration")
+	if !ok || len(durPoints) != 1 {
+		t.Fatalf("expected 1 duration point via global fallback, got %#v (ok=%v)", durPoints, ok)
+	}
+	durStr, durInt := spanAttrMaps(durPoints[0].Attrs)
+	if durStr["http.method"] != http.MethodGet || durStr["payment.provider"] == "" || durInt["http.status_code"] != http.StatusOK {
+		t.Fatalf("unexpected duration attrs: str=%v int=%v", durStr, durInt)
 	}
 }
