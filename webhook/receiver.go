@@ -25,13 +25,6 @@ import (
 
 const webhookInstrumentationName = "github.com/Flying-Tea-Squad/paykit-go/webhook"
 
-var (
-	webhookTracer     = otel.Tracer(webhookInstrumentationName)
-	webhookMeter      = otel.Meter(webhookInstrumentationName)
-	webhookCalls, _   = webhookMeter.Int64Counter("paykit.webhook.requests", metric.WithDescription("Number of inbound webhook requests"))
-	webhookLatency, _ = webhookMeter.Float64Histogram("paykit.webhook.duration", metric.WithUnit("s"), metric.WithDescription("Duration of webhook processing"))
-)
-
 // ErrPayloadTooLarge is returned when an incoming webhook payload exceeds the configured maximum byte limit.
 var ErrPayloadTooLarge = errors.New("webhook: request body exceeds maximum limit")
 
@@ -248,15 +241,18 @@ func (rcv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	tracer := rcv.tracer
 	if tracer == nil {
-		tracer = webhookTracer
+		tracer = otel.GetTracerProvider().Tracer(webhookInstrumentationName)
 	}
 	calls := rcv.webhookCalls
-	if calls == nil {
-		calls = webhookCalls
-	}
 	latencyHist := rcv.webhookLatency
-	if latencyHist == nil {
-		latencyHist = webhookLatency
+	if calls == nil || latencyHist == nil {
+		m := otel.GetMeterProvider().Meter(webhookInstrumentationName)
+		if calls == nil {
+			calls, _ = m.Int64Counter("paykit.webhook.requests", metric.WithDescription("Number of inbound webhook requests"))
+		}
+		if latencyHist == nil {
+			latencyHist, _ = m.Float64Histogram("paykit.webhook.duration", metric.WithUnit("s"), metric.WithDescription("Duration of webhook processing"))
+		}
 	}
 
 	ctx := r.Context()
