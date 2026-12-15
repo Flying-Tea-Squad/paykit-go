@@ -52,7 +52,7 @@ type STKPushQueryResponse struct {
 // C2BRegisterRequest encapsulates configuration parameters for registering C2B validation and confirmation URLs.
 type C2BRegisterRequest struct {
 	IdempotencyKey  string `json:"-"`               // Optional caller-defined key sent in the Idempotency-Key header to safely retry this request.
-	ShortCode       string `json:"ShortCode"`       // Business short code to register for C2B notifications or use in a sandbox simulation.
+	ShortCode       string `json:"ShortCode"`       // Business short code to register for C2B notifications.
 	ResponseType    string `json:"ResponseType"`    // Action Daraja takes when a validation request times out, such as Completed or Cancelled.
 	ConfirmationURL string `json:"ConfirmationURL"` // HTTPS endpoint that receives C2B payment confirmations.
 	ValidationURL   string `json:"ValidationURL"`   // HTTPS endpoint that receives C2B validation requests before a payment is accepted.
@@ -83,7 +83,7 @@ func (r *C2BRegisterResponse) UnmarshalJSON(data []byte) error {
 // C2BSimulateRequest encapsulates parameters to simulate a C2B transaction in sandbox environments.
 type C2BSimulateRequest struct {
 	IdempotencyKey string `json:"-"`             // Optional caller-defined key sent in the Idempotency-Key header to safely retry this request.
-	ShortCode      string `json:"ShortCode"`     // Business short code to register for C2B notifications or use in a sandbox simulation.
+	ShortCode      string `json:"ShortCode"`     // Business short code used in the C2B sandbox simulation.
 	CommandID      string `json:"CommandID"`     // Daraja command identifier selecting the operation to perform.
 	Amount         int    `json:"Amount"`        // Payment amount in whole Kenyan shillings, as required by Daraja.
 	Msisdn         string `json:"Msisdn"`        // Customer phone number for a simulated C2B payment, in 254XXXXXXXXX format.
@@ -147,7 +147,7 @@ func unmarshalC2BResponse(data []byte) (c2bResponse, error) {
 // B2CRequest encapsulates parameters required to initiate a Business-to-Customer (B2C) payout.
 type B2CRequest struct {
 	IdempotencyKey     string `json:"-"`                  // Optional caller-defined key sent in the Idempotency-Key header to safely retry this request.
-	InitiatorName      string `json:"InitiatorName"`      // Daraja API initiator username authorized to make B2C, status, reversal, or balance requests.
+	InitiatorName      string `json:"InitiatorName"`      // Daraja API initiator username authorized to initiate B2C payouts.
 	SecurityCredential string `json:"SecurityCredential"` // Encrypted initiator credential required by authenticated Daraja operations.
 	CommandID          string `json:"CommandID"`          // Daraja command identifier selecting the operation to perform.
 	Amount             int    `json:"Amount"`             // Payment amount in whole Kenyan shillings, as required by Daraja.
@@ -173,7 +173,7 @@ type StatusRequest struct {
 	Initiator              string `json:"Initiator"`              // Daraja API initiator username authorized to query the transaction status.
 	SecurityCredential     string `json:"SecurityCredential"`     // Encrypted initiator credential required by authenticated Daraja operations.
 	CommandID              string `json:"CommandID"`              // Daraja command identifier selecting the operation to perform.
-	TransactionID          string `json:"TransactionID"`          // M-Pesa transaction identifier to query or reverse.
+	TransactionID          string `json:"TransactionID"`          // M-Pesa transaction identifier to query.
 	OriginalConversationID string `json:"OriginalConversationID"` // Original conversation identifier associated with the transaction being queried.
 	PartyA                 string `json:"PartyA"`                 // Business short code or other identifier associated with the transaction status request.
 	IdentifierType         string `json:"IdentifierType"`         // Daraja identifier type for PartyA, such as 4 for a business short code.
@@ -194,10 +194,10 @@ type StatusResponse struct {
 // ReversalRequest encapsulates parameters required to initiate an M-Pesa transaction reversal.
 type ReversalRequest struct {
 	IdempotencyKey         string `json:"-"`                      // Optional caller-defined key sent in the Idempotency-Key header to safely retry this request.
-	Initiator              string `json:"Initiator"`              // Daraja API initiator username authorized to query the transaction status.
+	Initiator              string `json:"Initiator"`              // Daraja API initiator username authorized to initiate a transaction reversal.
 	SecurityCredential     string `json:"SecurityCredential"`     // Encrypted initiator credential required by authenticated Daraja operations.
 	CommandID              string `json:"CommandID"`              // Daraja command identifier; use TransactionReversal for a reversal.
-	TransactionID          string `json:"TransactionID"`          // M-Pesa transaction identifier to query or reverse.
+	TransactionID          string `json:"TransactionID"`          // M-Pesa transaction identifier to reverse.
 	Amount                 int    `json:"Amount"`                 // Payment amount in whole Kenyan shillings, as required by Daraja.
 	ReceiverParty          string `json:"ReceiverParty"`          // Daraja party identifier for the receiver of the reversal operation.
 	RecieverIdentifierType string `json:"RecieverIdentifierType"` // Receiver identifier type; the misspelled field name is preserved to match Daraja's JSON schema.
@@ -218,7 +218,7 @@ type ReversalResponse struct {
 // BalanceRequest initiates a real-time query of your M-PESA account balances.
 type BalanceRequest struct {
 	IdempotencyKey     string `json:"-"`                  // Optional caller-defined key sent in the Idempotency-Key header to safely retry this request.
-	Initiator          string `json:"Initiator"`          // Daraja API initiator username authorized to query the transaction status.
+	Initiator          string `json:"Initiator"`          // Daraja API initiator username authorized to query the account balance.
 	SecurityCredential string `json:"SecurityCredential"` // Encrypted initiator credential required by authenticated Daraja operations.
 	CommandID          string `json:"CommandID"`          // Daraja command identifier; use AccountBalance for a balance query.
 	PartyA             string `json:"PartyA"`             // Organization short code whose M-Pesa account balance is queried.
@@ -247,7 +247,7 @@ type DynamicQRRequest struct {
 	Size           string `json:"Size"`         // Dimensions of the generated QR image in pixels.
 }
 
-// QRResponse delivers the synchronous payload containing the base64 image data.
+// DynamicQRResponse delivers the synchronous payload containing the base64 image data.
 type DynamicQRResponse struct {
 	ResponseCode        string `json:"ResponseCode"`        // Daraja response code for the immediate API acknowledgement.
 	RequestID           string `json:"RequestID"`           // Unique identifier for the dynamic QR generation request.
