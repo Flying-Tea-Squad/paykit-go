@@ -28,13 +28,6 @@ import (
 
 const instrumentationName = "github.com/Flying-Tea-Squad/paykit-go"
 
-var (
-	httpTracer     = otel.Tracer(instrumentationName)
-	httpMeter      = otel.Meter(instrumentationName)
-	httpCalls, _   = httpMeter.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
-	httpLatency, _ = httpMeter.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
-)
-
 // IdempotencyPolicy controls how HTTPClient handles missing Idempotency-Key headers
 // on mutating HTTP requests (POST, PUT, PATCH, DELETE).
 type IdempotencyPolicy int
@@ -386,19 +379,22 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 		tracer := c.tracer
 		if tracer == nil {
-			tracer = httpTracer
+			tracer = otel.GetTracerProvider().Tracer(instrumentationName)
 		}
 		propagator := c.propagator
 		if propagator == nil {
 			propagator = otel.GetTextMapPropagator()
 		}
 		calls := c.httpCalls
-		if calls == nil {
-			calls = httpCalls
-		}
 		latencyHist := c.httpLatency
-		if latencyHist == nil {
-			latencyHist = httpLatency
+		if calls == nil || latencyHist == nil {
+			m := otel.GetMeterProvider().Meter(instrumentationName)
+			if calls == nil {
+				calls, _ = m.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
+			}
+			if latencyHist == nil {
+				latencyHist, _ = m.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
+			}
 		}
 
 		attemptCtx, span := tracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
