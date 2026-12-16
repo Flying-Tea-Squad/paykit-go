@@ -4,6 +4,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // DefaultMaxBodyBytes specifies the default maximum incoming webhook payload size (1 MiB).
@@ -64,6 +68,38 @@ func WithAcknowledger(provider string, ack Acknowledger) Option {
 		if ack != nil && strings.TrimSpace(provider) != "" {
 			normalized := strings.ToLower(strings.TrimSpace(provider))
 			rcv.acknowledgers[normalized] = ack
+		}
+	}
+}
+
+// WithTracerProvider configures an optional OpenTelemetry TracerProvider for webhook spans.
+// When omitted or nil, the global OpenTelemetry TracerProvider is used.
+func WithTracerProvider(tp trace.TracerProvider) Option {
+	return func(rcv *Receiver) {
+		if tp != nil {
+			rcv.tracer = tp.Tracer(webhookInstrumentationName)
+		}
+	}
+}
+
+// WithMeterProvider configures an optional OpenTelemetry MeterProvider for webhook metrics.
+// When omitted or nil, the global OpenTelemetry MeterProvider is used.
+func WithMeterProvider(mp metric.MeterProvider) Option {
+	return func(rcv *Receiver) {
+		if mp != nil {
+			m := mp.Meter(webhookInstrumentationName)
+			rcv.webhookCalls, _ = m.Int64Counter("paykit.webhook.requests", metric.WithDescription("Number of inbound webhook requests"))
+			rcv.webhookLatency, _ = m.Float64Histogram("paykit.webhook.duration", metric.WithUnit("s"), metric.WithDescription("Duration of webhook processing"))
+		}
+	}
+}
+
+// WithPropagators configures an optional OpenTelemetry TextMapPropagator for incoming trace context extraction.
+// When omitted or nil, the global OpenTelemetry TextMapPropagator is used.
+func WithPropagators(prop propagation.TextMapPropagator) Option {
+	return func(rcv *Receiver) {
+		if prop != nil {
+			rcv.propagator = prop
 		}
 	}
 }

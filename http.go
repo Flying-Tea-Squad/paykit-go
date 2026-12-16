@@ -17,7 +17,16 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
+
+const instrumentationName = "github.com/Flying-Tea-Squad/paykit-go"
 
 // IdempotencyPolicy controls how HTTPClient handles missing Idempotency-Key headers
 // on mutating HTTP requests (POST, PUT, PATCH, DELETE).
@@ -44,8 +53,26 @@ const (
 	defaultRetryBaseDelay     = 100 * time.Millisecond
 	defaultMaxRetryAfterDelay = 60 * time.Second
 	defaultMaxAttempts        = 3
+	defaultRetryMinDelay      = 80 * time.Millisecond
+	defaultRetryMaxDelay      = 60 * time.Second
 	headerIdempotencyKey      = "Idempotency-Key"
 )
+
+// RetryPolicy configures backoff delays and which HTTP responses may be retried.
+// MaxAttempts includes the initial request. An empty RetryableStatusCodes uses
+// the default policy of retrying 429 and 5xx responses.
+type RetryPolicy struct {
+	// InitialDelay is the uncapped delay for the first retry.
+	InitialDelay time.Duration
+	// MinDelay is the lower bound applied after jitter.
+	MinDelay time.Duration
+	// MaxDelay caps the exponential backoff and any Retry-After delay.
+	MaxDelay time.Duration
+	// MaxAttempts is the total number of attempts, including the initial request.
+	MaxAttempts int
+	// RetryableStatusCodes replaces the default retryable HTTP status set when non-empty.
+	RetryableStatusCodes []int
+}
 
 // HTTPClientConfig configures the shared transport client.
 type HTTPClientConfig struct {
@@ -71,12 +98,17 @@ type HTTPClientConfig struct {
 	Scrubber Scrubber
 
 	// RetryBaseDelay is the initial backoff delay between retry attempts.
-	// Defaults to 100 milliseconds.
+	// Defaults to 100 milliseconds. RetryPolicy.InitialDelay takes precedence when set.
 	RetryBaseDelay time.Duration
 
 	// MaxAttempts is the maximum number of attempts (initial attempt + retries) for retryable operations.
-	// Values greater than 3 are clamped to 3. Defaults to 3.
+	// Values greater than 3 are clamped to 3. Defaults to 3. RetryPolicy.MaxAttempts
+	// can be used when a larger retry budget is required.
 	MaxAttempts int
+
+	// RetryPolicy configures exponential backoff, jitter bounds, and retryable status codes.
+	// When nil, the legacy fields above are used with default jitter and status behavior.
+	RetryPolicy *RetryPolicy
 
 	// IdempotencyPolicy specifies the handling strategy for mutating requests missing an Idempotency-Key header.
 	// Defaults to IdempotencyPolicyRequire.
@@ -91,6 +123,18 @@ type HTTPClientConfig struct {
 	// gateways may result in duplicate charges or disbursements if requests are replayed after transient
 	// transport drops or upstream 5xx errors. Defaults to false.
 	AllowMutatingRetries bool
+
+	// TracerProvider is an optional OpenTelemetry TracerProvider for outbound HTTP spans.
+	// When nil, the global OpenTelemetry TracerProvider is used.
+	TracerProvider trace.TracerProvider
+
+	// MeterProvider is an optional OpenTelemetry MeterProvider for outbound HTTP metrics.
+	// When nil, the global OpenTelemetry MeterProvider is used.
+	MeterProvider metric.MeterProvider
+
+	// TextMapPropagator is an optional OpenTelemetry TextMapPropagator for trace context injection.
+	// When nil, the global OpenTelemetry TextMapPropagator is used.
+	TextMapPropagator propagation.TextMapPropagator
 }
 
 // HTTPClient executes HTTP requests for payment provider clients with production-ready defaults,
@@ -107,6 +151,11 @@ type HTTPClient struct {
 	retryBaseDelay       time.Duration
 	idempotencyPolicy    IdempotencyPolicy
 	allowMutatingRetries bool
+	retryPolicy          RetryPolicy
+	tracer               trace.Tracer
+	httpCalls            metric.Int64Counter
+	httpLatency          metric.Float64Histogram
+	propagator           propagation.TextMapPropagator
 }
 
 // NewHTTPClient creates a configured HTTP client suitable for payment gateway transport operations.
@@ -130,6 +179,31 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 	if maxAttempts <= 0 || maxAttempts > defaultMaxAttempts {
 		maxAttempts = defaultMaxAttempts
 	}
+	policy := RetryPolicy{
+		InitialDelay: retryBaseDelay,
+		MinDelay:     min(defaultRetryMinDelay, retryBaseDelay),
+		MaxDelay:     defaultRetryMaxDelay,
+		MaxAttempts:  maxAttempts,
+	}
+	if config.RetryPolicy != nil {
+		policy = *config.RetryPolicy
+		if policy.InitialDelay <= 0 {
+			policy.InitialDelay = retryBaseDelay
+		}
+		if policy.MinDelay < 0 {
+			policy.MinDelay = 0
+		}
+		if policy.MaxDelay <= 0 {
+			policy.MaxDelay = defaultRetryMaxDelay
+		}
+		if policy.MinDelay > policy.MaxDelay {
+			policy.MinDelay = policy.MaxDelay
+		}
+		if policy.MaxAttempts <= 0 {
+			policy.MaxAttempts = maxAttempts
+		}
+		policy.RetryableStatusCodes = append([]int(nil), policy.RetryableStatusCodes...)
+	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{
@@ -150,6 +224,19 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		logger = slog.New(NewScrubbingHandler(config.Logger.Handler(), scrubber))
 	}
 
+	var tracer trace.Tracer
+	if config.TracerProvider != nil {
+		tracer = config.TracerProvider.Tracer(instrumentationName)
+	}
+
+	var calls metric.Int64Counter
+	var latency metric.Float64Histogram
+	if config.MeterProvider != nil {
+		m := config.MeterProvider.Meter(instrumentationName)
+		calls, _ = m.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
+		latency, _ = m.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
+	}
+
 	return &HTTPClient{
 		client: &http.Client{
 			Timeout:   requestTimeout,
@@ -158,10 +245,15 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		logger:               logger,
 		dumpWriter:           config.DumpWriter,
 		scrubber:             scrubber,
-		maxAttempts:          maxAttempts,
+		maxAttempts:          policy.MaxAttempts,
 		retryBaseDelay:       retryBaseDelay,
 		idempotencyPolicy:    config.IdempotencyPolicy,
 		allowMutatingRetries: config.AllowMutatingRetries,
+		retryPolicy:          policy,
+		tracer:               tracer,
+		httpCalls:            calls,
+		httpLatency:          latency,
+		propagator:           config.TextMapPropagator,
 	}
 }
 
@@ -233,14 +325,23 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 	}
 
-	attempts := c.maxAttempts
-	if attempts <= 0 || attempts > defaultMaxAttempts {
+	policy := c.retryPolicy
+	attempts := policy.MaxAttempts
+	if attempts <= 0 {
 		attempts = defaultMaxAttempts
 	}
 
-	retryBaseDelay := c.retryBaseDelay
-	if retryBaseDelay <= 0 {
-		retryBaseDelay = defaultRetryBaseDelay
+	if policy.InitialDelay <= 0 {
+		policy.InitialDelay = c.retryBaseDelay
+	}
+	if policy.MinDelay < 0 {
+		policy.MinDelay = 0
+	}
+	if policy.MaxDelay <= 0 {
+		policy.MaxDelay = defaultRetryMaxDelay
+	}
+	if policy.MinDelay > policy.MaxDelay {
+		policy.MinDelay = policy.MaxDelay
 	}
 
 	canRetry := c.isRetryableMethod(req.Method, idempotencyKey)
@@ -265,9 +366,45 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		}
 
 		if idempotencyKey != "" {
+			if attemptReq.Header == nil {
+				attemptReq.Header = make(http.Header)
+			}
 			attemptReq.Header.Set(headerIdempotencyKey, idempotencyKey)
 		}
 
+		attrs := []attribute.KeyValue{
+			attribute.String("payment.provider", attemptReq.URL.Hostname()),
+			attribute.String("http.method", attemptReq.Method),
+			attribute.Int("http.attempt", attempt),
+		}
+		tracer := c.tracer
+		if tracer == nil {
+			tracer = otel.GetTracerProvider().Tracer(instrumentationName)
+		}
+		propagator := c.propagator
+		if propagator == nil {
+			propagator = otel.GetTextMapPropagator()
+		}
+		calls := c.httpCalls
+		latencyHist := c.httpLatency
+		if calls == nil || latencyHist == nil {
+			m := otel.GetMeterProvider().Meter(instrumentationName)
+			if calls == nil {
+				calls, _ = m.Int64Counter("paykit.http.client.requests", metric.WithDescription("Number of outbound HTTP attempts"))
+			}
+			if latencyHist == nil {
+				latencyHist, _ = m.Float64Histogram("paykit.http.client.duration", metric.WithUnit("s"), metric.WithDescription("Duration of outbound HTTP attempts"))
+			}
+		}
+
+		attemptCtx, span := tracer.Start(ctx, "http.client.request", trace.WithSpanKind(trace.SpanKindClient))
+		span.SetAttributes(attrs...)
+		attemptReq = attemptReq.WithContext(attemptCtx)
+		if attemptReq.Header == nil {
+			attemptReq.Header = make(http.Header)
+		}
+		propagator.Inject(attemptCtx, propagation.HeaderCarrier(attemptReq.Header))
+		started := time.Now()
 		c.dumpRequest(attemptReq)
 		c.logDebug("sending http request",
 			"method", attemptReq.Method,
@@ -276,6 +413,28 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 		)
 
 		resp, err := client.Do(attemptReq)
+		latency := time.Since(started).Seconds()
+		statusCode := 0
+		if resp != nil {
+			statusCode = resp.StatusCode
+		}
+		resultAttrs := append([]attribute.KeyValue(nil), attrs...)
+		if statusCode != 0 {
+			resultAttrs = append(resultAttrs, attribute.Int("http.status_code", statusCode))
+		}
+		calls.Add(attemptCtx, 1, metric.WithAttributes(resultAttrs...))
+		latencyHist.Record(attemptCtx, latency, metric.WithAttributes(resultAttrs...))
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		if statusCode != 0 {
+			span.SetAttributes(attribute.Int("http.status_code", statusCode))
+			if statusCode >= http.StatusBadRequest {
+				span.SetStatus(codes.Error, http.StatusText(statusCode))
+			}
+		}
+		span.End()
 		if err == nil {
 			c.dumpResponse(resp)
 			c.logDebug("received http response",
@@ -286,17 +445,22 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			)
 
 			// 429 Too Many Requests: honor Retry-After header or fall back to jittered backoff
-			if resp.StatusCode == http.StatusTooManyRequests {
-				if !c.canRetry(attemptReq, resp, nil) || attempt == attempts {
+			if resp.StatusCode == http.StatusTooManyRequests && c.canRetry(attemptReq, resp, nil) {
+				if attempt == attempts {
 					return resp, nil
 				}
 
 				retryAfterHeader := resp.Header.Get("Retry-After")
 				delay, ok := parseRetryAfter(retryAfterHeader)
 				if !ok {
-					delay = calculateBackoffWithJitter(retryBaseDelay, attempt)
-				} else if delay > defaultMaxRetryAfterDelay {
-					delay = defaultMaxRetryAfterDelay
+					delay = calculateRetryDelay(policy, attempt)
+				} else {
+					if delay > policy.MaxDelay {
+						delay = policy.MaxDelay
+					}
+					if delay < policy.MinDelay {
+						delay = policy.MinDelay
+					}
 				}
 
 				_, _ = io.Copy(io.Discard, resp.Body)
@@ -328,7 +492,7 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 			}
 		}
 
-		if err := sleepBeforeRetry(ctx, retryBaseDelay, attempt); err != nil {
+		if err := sleepFor(ctx, calculateRetryDelay(policy, attempt)); err != nil {
 			if lastErr != nil {
 				return nil, fmt.Errorf("%w: previous request error: %v", err, lastErr)
 			}
@@ -376,9 +540,62 @@ func (c *HTTPClient) canRetry(req *http.Request, resp *http.Response, err error)
 		return shouldRetryError(err)
 	}
 	if resp != nil {
-		return resp.StatusCode == http.StatusTooManyRequests || shouldRetryResponse(resp)
+		return isRetryableStatus(resp.StatusCode, c.retryPolicy.RetryableStatusCodes)
 	}
 	return false
+}
+
+func isRetryableStatus(status int, configured []int) bool {
+	if len(configured) == 0 {
+		return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+	}
+	for _, allowed := range configured {
+		if status == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func calculateRetryDelay(policy RetryPolicy, attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	initial := policy.InitialDelay
+	if initial <= 0 {
+		initial = defaultRetryBaseDelay
+	}
+	minDelay := policy.MinDelay
+	if minDelay < 0 {
+		minDelay = 0
+	}
+	maxDelay := policy.MaxDelay
+	if maxDelay <= 0 {
+		maxDelay = defaultRetryMaxDelay
+	}
+	if minDelay > maxDelay {
+		minDelay = maxDelay
+	}
+	backoff := initial
+	for i := 1; i < attempt && backoff < maxDelay; i++ {
+		if backoff > maxDelay/2 {
+			backoff = maxDelay
+			break
+		}
+		backoff *= 2
+	}
+	if backoff > maxDelay {
+		backoff = maxDelay
+	}
+	variance := max(time.Duration(0), backoff-minDelay)
+	if variance <= 0 {
+		return minDelay
+	}
+	n, err := rand.Int(rand.Reader, new(big.Int).SetUint64(uint64(variance)+1))
+	if err != nil {
+		return minDelay + variance/2
+	}
+	return minDelay + time.Duration(n.Int64())
 }
 
 // canRetry evaluates whether req warrants a retry using default client safety settings (no mutating retries).
@@ -408,10 +625,6 @@ func isRetryableMethod(req *http.Request) bool {
 	}
 	var c *HTTPClient
 	return c.isRetryableMethod(req.Method, req.Header.Get(headerIdempotencyKey))
-}
-
-func shouldRetryResponse(resp *http.Response) bool {
-	return resp.StatusCode >= http.StatusInternalServerError
 }
 
 // shouldRetryError reports whether a transport error warrants a retry.
@@ -460,36 +673,15 @@ func parseRetryAfter(header string) (time.Duration, bool) {
 	return 0, false
 }
 
-func sleepBeforeRetry(ctx context.Context, baseDelay time.Duration, attempt int) error {
-	return sleepFor(ctx, calculateBackoffWithJitter(baseDelay, attempt))
-}
-
 func calculateBackoffWithJitter(baseDelay time.Duration, attempt int) time.Duration {
 	if baseDelay <= 0 {
 		return 0
 	}
-	if attempt < 1 {
-		attempt = 1
-	}
-	shift := attempt - 1
-	if shift > 30 {
-		shift = 30
-	}
-	base := baseDelay * time.Duration(1<<uint(shift))
-
-	// ±20% jitter: range is [0.8 * base, 1.2 * base]
-	minDelay := base * 80 / 100
-	maxDelay := base * 120 / 100
-	variance := maxDelay - minDelay
-	if variance <= 0 {
-		return base
-	}
-
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(variance)+1))
-	if err != nil {
-		return base
-	}
-	return minDelay + time.Duration(n.Int64())
+	return calculateRetryDelay(RetryPolicy{
+		InitialDelay: baseDelay,
+		MinDelay:     baseDelay * 80 / 100,
+		MaxDelay:     defaultRetryMaxDelay,
+	}, attempt)
 }
 
 func sleepFor(ctx context.Context, d time.Duration) error {

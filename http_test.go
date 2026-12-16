@@ -67,6 +67,25 @@ func TestHTTPClientRetriesAndReplaysRequestBody(t *testing.T) {
 
 func TestHTTPClientCapsRetryAttemptsAtThree(t *testing.T) {
 	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	client := NewHTTPClient(HTTPClientConfig{MaxAttempts: 10, RetryBaseDelay: time.Nanosecond})
+	req, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+	resp, err := client.Do(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("expected legacy cap of 3 attempts, got %d", got)
+	}
+}
+
+func TestHTTPClientHonorsConfiguredRetryAttempts(t *testing.T) {
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempts.Add(1)
 		http.Error(w, "still unavailable", http.StatusServiceUnavailable)
@@ -74,8 +93,12 @@ func TestHTTPClientCapsRetryAttemptsAtThree(t *testing.T) {
 	defer server.Close()
 
 	client := NewHTTPClient(HTTPClientConfig{
-		MaxAttempts:    10,
-		RetryBaseDelay: time.Nanosecond,
+		RetryPolicy: &RetryPolicy{
+			InitialDelay: time.Nanosecond,
+			MinDelay:     time.Nanosecond,
+			MaxDelay:     time.Nanosecond,
+			MaxAttempts:  10,
+		},
 	})
 	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 	if err != nil {
@@ -91,8 +114,8 @@ func TestHTTPClientCapsRetryAttemptsAtThree(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("expected final 503, got %d", resp.StatusCode)
 	}
-	if attempts.Load() != 3 {
-		t.Fatalf("expected retry cap of 3 attempts, got %d", attempts.Load())
+	if attempts.Load() != 10 {
+		t.Fatalf("expected configured 10 attempts, got %d", attempts.Load())
 	}
 }
 

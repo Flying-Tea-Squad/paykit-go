@@ -1,0 +1,17 @@
+{
+  "status": {
+    "code": "200",
+    "message": "SUCCESS",
+    "success": true,
+    "response_code": "DP00800001001"
+  },
+  "data": {
+    "transaction": {
+      "airtel_money_id": "C361234567",
+      "id": "txn-success-001",
+      "message": "Paid in full",
+      "status": "TS",
+      "statusCode": "200"
+    }
+  }
+}

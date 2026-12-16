@@ -80,7 +80,7 @@ func TestC2BRegisterURL_Blackbox(t *testing.T) {
 	defer server.Close()
 
 	tm := mpesa.NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL)
-	client := mpesa.NewMpesaClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
+	client := mpesa.NewClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
 	ctx := context.Background()
 
 	t.Run("successful registration with default response type", func(t *testing.T) {
@@ -257,7 +257,7 @@ func TestC2BSimulate_Blackbox(t *testing.T) {
 	defer server.Close()
 
 	tm := mpesa.NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL)
-	client := mpesa.NewMpesaClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
+	client := mpesa.NewClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
 	ctx := context.Background()
 
 	t.Run("successful simulation with default command ID and typo fallback", func(t *testing.T) {
@@ -319,21 +319,6 @@ func TestC2BSimulate_Blackbox(t *testing.T) {
 		}
 		if lastCommandID != mpesa.CommandIDCustomerBuyGoodsOnline {
 			t.Errorf("got CommandID %q, want %q", lastCommandID, mpesa.CommandIDCustomerBuyGoodsOnline)
-		}
-	})
-
-	t.Run("backward compatible CB2SimulateRequest alias", func(t *testing.T) {
-		legacyReq := mpesa.CB2SimulateRequest{
-			ShortCode: "600123",
-			Amount:    100,
-			Msisdn:    "254700000001",
-		}
-		resp, err := client.C2BSimulate(ctx, legacyReq)
-		if err != nil {
-			t.Fatalf("unexpected error with legacy type: %v", err)
-		}
-		if resp == nil {
-			t.Fatal("expected non-nil response")
 		}
 	})
 
@@ -421,7 +406,7 @@ func TestC2B_HTTPErrorSurfacing_Blackbox(t *testing.T) {
 	defer server.Close()
 
 	tm := mpesa.NewTokenManager(testHTTPClient(server.Client()), "key", "secret", server.URL)
-	client := mpesa.NewMpesaClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
+	client := mpesa.NewClient(server.URL, testHTTPClient(server.Client()), "passkey", tm)
 	ctx := context.Background()
 
 	t.Run("C2BRegisterURL surfaces error response body", func(t *testing.T) {

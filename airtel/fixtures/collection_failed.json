@@ -1,0 +1,16 @@
+{
+  "status": {
+    "code": "200",
+    "message": "Success",
+    "success": true,
+    "response_code": "DP00800001007"
+  },
+  "data": {
+    "transaction": {
+      "id": "airtel-tx-456",
+      "status": "TF",
+      "message": "Insufficient balance",
+      "statusCode": "DP00800001007"
+    }
+  }
+}
