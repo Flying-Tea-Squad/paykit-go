@@ -86,7 +86,7 @@ func (c *Client) queryTransactionStatus(
 	httpReq.Header.Set("X-Country", country)
 	httpReq.Header.Set("X-Currency", currency)
 
-	resp, err := c.httpClient.Do(ctx, httpReq)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return nil, nil, fmt.Errorf("airtel: status query request failed: %w", err)
 	}

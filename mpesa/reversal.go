@@ -71,7 +71,7 @@ func (c *Client) ReverseTransaction(ctx context.Context, req ReversalRequest) (*
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
 
-	resp, err := c.httpClient.Do(ctx, httpReq)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("mpesa: reversal request failed: %w", err)
 	}

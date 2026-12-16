@@ -68,7 +68,7 @@ func (c *Client) STKPushQuery(ctx context.Context, req STKPushQueryRequest) (*ST
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
 
-	resp, err := c.httpClient.Do(ctx, httpReq)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("mpesa: STK query request failed: %w", err)
 	}

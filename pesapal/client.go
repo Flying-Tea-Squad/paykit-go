@@ -153,7 +153,7 @@ func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := tm.client.Do(ctx, req)
+	resp, err := tm.client.Do(withRateLimitProvider(ctx), req)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("pesapal: request token: %w", err)
 	}
@@ -304,7 +304,7 @@ func (c *Client) doAuthorizedJSON(ctx context.Context, method, path string, reqB
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := c.httpClient.Do(ctx, req)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), req)
 	if err != nil {
 		return err
 	}

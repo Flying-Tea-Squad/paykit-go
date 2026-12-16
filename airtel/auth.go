@@ -158,7 +158,7 @@ func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time
 
 	req.Header.Set("Idempotency-Key", idempotencyKey)
 
-	resp, err := tm.client.Do(ctx, req)
+	resp, err := tm.client.Do(withRateLimitProvider(ctx), req)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf(
 			"airtel: oauth request failed: %w", err,

@@ -67,7 +67,7 @@ func (c *Client) B2CPayment(ctx context.Context, req B2CRequest) (*B2CResponse, 
 		httpReq.Header.Set("Idempotency-Key", req.IdempotencyKey)
 	}
 
-	resp, err := c.httpClient.Do(ctx, httpReq)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("mpesa: B2C request failed: %w", err)
 	}

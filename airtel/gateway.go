@@ -635,7 +635,7 @@ func (c *Client) doJSON(
 		httpReq.Header.Set("Idempotency-Key", strings.TrimSpace(idempotencyKey))
 	}
 
-	resp, err := c.httpClient.Do(ctx, httpReq)
+	resp, err := c.httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return nil, 0, fmt.Errorf("airtel: request failed: %w", err)
 	}
