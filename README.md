@@ -23,6 +23,7 @@
 - [Architecture and Packages](#architecture-and-packages)
 - [Development and Contributing](#development-and-contributing)
 - [License](#license)
+- [Contributors](#contributors)
 
 ---
 
@@ -208,7 +209,8 @@ func main() {
 | `mpesa`   | `github.com/Flying-Tea-Squad/paykit-go/mpesa`   | Safaricom M-Pesa Daraja 2.0 client and gateway adapter (OAuth token management, STK Push, STK query, B2C disbursement, C2B, reversals, RSA X.509 `SecurityCredential`).                    |
 | `webhook` | `github.com/Flying-Tea-Squad/paykit-go/webhook` | HTTP `Receiver` middleware, HMAC/IP verifiers, acknowledgers, and `Event` routing.                                                                                                         |
 | `bogus`   | `github.com/Flying-Tea-Squad/paykit-go/bogus`   | Deterministic in-memory test gateway implementing `Gateway` and `Disburser` for unit and integration testing.                                                                              |
-| `airtel`  | `github.com/Flying-Tea-Squad/paykit-go/airtel`  | Airtel Money OAuth2 authentication and domain types (gateway adapter in progress).                                                                                                         |
+| `airtel`  | `github.com/Flying-Tea-Squad/paykit-go/airtel`  | Airtel Money OAuth2 authentication, transaction status inquiries (`QueryStatus`), and Open API domain types.                                                                               |
+| `telco`   | `github.com/Flying-Tea-Squad/paykit-go/telco`   | Kenyan MSISDN prefix detection (`DetectTelco`) and automatic multi-telco gateway routing (`Router`) across Safaricom M-Pesa and Airtel Money.                                              |
 | `pesapal` | `github.com/Flying-Tea-Squad/paykit-go/pesapal` | Pesapal API v3 domain types and IPN primitives (gateway adapter in progress).                                                                                                              |
 | `driver`  | `github.com/Flying-Tea-Squad/paykit-go/driver`  | Convenience package reserved for blank-import registration of built-in providers.                                                                                                          |
 
@@ -244,3 +246,15 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and notable changes.
 ## License
 
 Released under the [MIT License](LICENSE).
+
+---
+
+## Contributors
+
+This project was made possible by the contributions of:
+
+<a href="https://github.com/Flying-Tea-Squad/paykit-go/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Flying-Tea-Squad/paykit-go" alt="Project Contributors" />
+</a>
+
+[Back to the top &uparrow;](#table-of-contents)

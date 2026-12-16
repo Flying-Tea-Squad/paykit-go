@@ -1,0 +1,92 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in paykit-go
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug in **paykit-go**! Please fill out the details below so maintainers can reproduce and fix the issue quickly.
+        **Important:** Never include real API keys, consumer secrets, passkeys, certificates, or unredacted phone numbers / PII.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Affected Package / Provider
+      description: Which package or payment provider is affected?
+      options:
+        - paykit (core)
+        - mpesa
+        - airtel
+        - pesapal
+        - webhook
+        - bogus
+        - driver
+        - telco
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Bug Description
+      description: A clear and concise description of what the bug is.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce / Minimal Example
+      description: Provide a minimal Go snippet or step-by-step instructions to reproduce the behavior.
+      placeholder: |
+        ```go
+        // Minimal reproducible snippet
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: input
+    id: go_version
+    attributes:
+      label: Go Version & OS
+      description: Output of `go version` and your operating system.
+      placeholder: "go1.22.5 linux/amd64"
+    validations:
+      required: true
+
+  - type: input
+    id: sdk_version
+    attributes:
+      label: paykit-go Version
+      description: Module version from `go.mod` or commit SHA.
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Logs / Payloads (Optional)
+      description: Any relevant error messages, stack traces, or redacted HTTP request/response payloads.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I have redacted all API keys, secrets, passkeys, phone numbers, and other PII.
+          required: true
+        - label: I have searched existing issues to ensure this is not a duplicate.
+          required: true

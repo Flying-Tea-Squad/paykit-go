@@ -191,6 +191,79 @@ func TestGateway_Charge_Success(t *testing.T) {
 	if resp.Message != "Success. Request accepted for processing" {
 		t.Errorf("unexpected message: %s", resp.Message)
 	}
+	if resp.ErrorCode != "" {
+		t.Errorf("expected empty ErrorCode on success, got %q", resp.ErrorCode)
+	}
+}
+
+func TestGateway_Charge_ErrorMapping(t *testing.T) {
+	tests := []struct {
+		name          string
+		responseCode  string
+		wantErrorCode string
+	}{
+		{
+			name:          "insufficient funds",
+			responseCode:  "1",
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:          "invalid phone number",
+			responseCode:  "2001",
+			wantErrorCode: paykit.ErrInvalidPhoneNumber,
+		},
+		{
+			name:          "unknown code falls back to processing_error",
+			responseCode:  "999",
+			wantErrorCode: paykit.ErrProcessingError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{
+					"MerchantRequestID": "29115-34620561-1",
+					"CheckoutRequestID": "ws_CO_ERR",
+					"ResponseCode": "` + tt.responseCode + `",
+					"ResponseDescription": "Rejected"
+				}`))
+			}))
+			defer server.Close()
+
+			gw := &Gateway{
+				client: &Client{
+					baseURL:      server.URL,
+					httpClient:   testHTTPClient(server.Client()),
+					passkey:      "pass",
+					tokenManager: fakeTokenProvider{},
+				},
+				cfg: Config{
+					BusinessShortCode: "174379",
+					CallbackURL:       "https://example.com/callback",
+				},
+			}
+
+			resp, err := gw.Charge(context.Background(), &paykit.ChargeRequest{
+				Amount: paykit.NewKES(50),
+				Phone:  "0712345678",
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if resp.Success {
+				t.Error("expected Success to be false")
+			}
+			if resp.Status != paykit.StatusFailed {
+				t.Errorf("expected StatusFailed, got %s", resp.Status)
+			}
+			if resp.ErrorCode != tt.wantErrorCode {
+				t.Errorf("expected ErrorCode %q, got %q", tt.wantErrorCode, resp.ErrorCode)
+			}
+		})
+	}
 }
 
 func TestGateway_Charge_Validations(t *testing.T) {
@@ -267,46 +340,108 @@ func TestGateway_Charge_Validations(t *testing.T) {
 
 func TestGateway_QueryStatus(t *testing.T) {
 	tests := []struct {
-		name         string
-		responseCode string
-		resultCode   string
-		wantStatus   paykit.TransactionStatus
-		wantSucc     bool
+		name          string
+		responseCode  string
+		resultCode    string
+		wantStatus    paykit.TransactionStatus
+		wantSucc      bool
+		wantErrorCode string
 	}{
 		{
-			name:         "success",
-			responseCode: "0",
-			resultCode:   "0",
-			wantStatus:   paykit.StatusSuccess,
-			wantSucc:     true,
+			name:          "success",
+			responseCode:  "0",
+			resultCode:    "0",
+			wantStatus:    paykit.StatusSuccess,
+			wantSucc:      true,
+			wantErrorCode: "",
 		},
 		{
-			name:         "cancelled by user",
-			responseCode: "0",
-			resultCode:   "1032",
-			wantStatus:   paykit.StatusCancelled,
-			wantSucc:     true,
+			name:          "in-flight 1001 subscriber lock",
+			responseCode:  "0",
+			resultCode:    "1001",
+			wantStatus:    paykit.StatusPendingAction,
+			wantSucc:      true,
+			wantErrorCode: "",
 		},
 		{
-			name:         "timeout",
-			responseCode: "0",
-			resultCode:   "1037",
-			wantStatus:   paykit.StatusTimeout,
-			wantSucc:     true,
+			name:          "in-flight 4999 still processing",
+			responseCode:  "0",
+			resultCode:    "4999",
+			wantStatus:    paykit.StatusPendingAction,
+			wantSucc:      true,
+			wantErrorCode: "",
 		},
 		{
-			name:         "failed",
-			responseCode: "0",
-			resultCode:   "1",
-			wantStatus:   paykit.StatusFailed,
-			wantSucc:     true,
+			name:          "cancelled by user",
+			responseCode:  "0",
+			resultCode:    "1032",
+			wantStatus:    paykit.StatusCancelled,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrUserCancelled,
 		},
 		{
-			name:         "query error from daraja",
-			responseCode: "1",
-			resultCode:   "1",
-			wantStatus:   paykit.StatusFailed,
-			wantSucc:     false,
+			name:          "pin timeout 1037",
+			responseCode:  "0",
+			resultCode:    "1037",
+			wantStatus:    paykit.StatusTimeout,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrPinTimeout,
+		},
+		{
+			name:          "transaction expired timeout 1019",
+			responseCode:  "0",
+			resultCode:    "1019",
+			wantStatus:    paykit.StatusTimeout,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrTimeout,
+		},
+		{
+			name:          "system timeout 1025",
+			responseCode:  "0",
+			resultCode:    "1025",
+			wantStatus:    paykit.StatusTimeout,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrTimeout,
+		},
+		{
+			name:          "invalid phone / wrong pin 2001",
+			responseCode:  "0",
+			resultCode:    "2001",
+			wantStatus:    paykit.StatusFailed,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrInvalidPhoneNumber,
+		},
+		{
+			name:          "insufficient funds 1",
+			responseCode:  "0",
+			resultCode:    "1",
+			wantStatus:    paykit.StatusFailed,
+			wantSucc:      true,
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:          "query error from daraja",
+			responseCode:  "1",
+			resultCode:    "1",
+			wantStatus:    paykit.StatusFailed,
+			wantSucc:      false,
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:          "query error with omitted result code",
+			responseCode:  "1",
+			resultCode:    "",
+			wantStatus:    paykit.StatusFailed,
+			wantSucc:      false,
+			wantErrorCode: paykit.ErrInsufficientFunds,
+		},
+		{
+			name:          "query error with in-flight result code",
+			responseCode:  "1",
+			resultCode:    "1001",
+			wantStatus:    paykit.StatusPendingAction,
+			wantSucc:      false,
+			wantErrorCode: paykit.ErrInsufficientFunds,
 		},
 	}
 
@@ -352,6 +487,9 @@ func TestGateway_QueryStatus(t *testing.T) {
 			if resp.TransactionID != "ws_CO_999" {
 				t.Errorf("expected TransactionID ws_CO_999, got %s", resp.TransactionID)
 			}
+			if resp.ErrorCode != tt.wantErrorCode {
+				t.Errorf("expected ErrorCode %q, got %q", tt.wantErrorCode, resp.ErrorCode)
+			}
 		})
 	}
 
@@ -392,6 +530,8 @@ func TestGateway_Refund_Success(t *testing.T) {
 			BusinessShortCode:  "174379",
 			InitiatorName:      "test_initiator",
 			SecurityCredential: "test_credential",
+			ResultURL:          "https://example.com/result",
+			QueueTimeOutURL:    "https://example.com/timeout",
 		},
 	}
 
@@ -415,6 +555,55 @@ func TestGateway_Refund_Success(t *testing.T) {
 	}
 	if resp.TransactionID != "LK12345678" {
 		t.Errorf("expected TransactionID LK12345678, got %s", resp.TransactionID)
+	}
+	if resp.ErrorCode != "" {
+		t.Errorf("expected empty ErrorCode on success, got %q", resp.ErrorCode)
+	}
+}
+
+func TestGateway_Refund_ErrorMapping(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"ConversationID": "AG_REV_ERR",
+			"OriginatorConversationID": "ORIG_REV_ERR",
+			"ResponseCode": "SFC_IC_0000003",
+			"ResponseDescription": "Invalid shortcode"
+		}`))
+	}))
+	defer server.Close()
+
+	gw := &Gateway{
+		client: &Client{
+			baseURL:      server.URL,
+			httpClient:   testHTTPClient(server.Client()),
+			tokenManager: fakeTokenProvider{},
+		},
+		cfg: Config{
+			BusinessShortCode:  "174379",
+			InitiatorName:      "test_initiator",
+			SecurityCredential: "test_credential",
+			ResultURL:          "https://example.com/result",
+			QueueTimeOutURL:    "https://example.com/timeout",
+		},
+	}
+
+	resp, err := gw.Refund(context.Background(), &paykit.RefundRequest{
+		TransactionID: "LK12345678",
+		Amount:        paykit.NewKES(100),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Success {
+		t.Error("expected Success to be false")
+	}
+	if resp.Status != paykit.StatusFailed {
+		t.Errorf("expected StatusFailed, got %s", resp.Status)
+	}
+	if resp.ErrorCode != paykit.ErrInvalidShortCode {
+		t.Errorf("expected ErrorCode %q, got %q", paykit.ErrInvalidShortCode, resp.ErrorCode)
 	}
 }
 
@@ -466,6 +655,40 @@ func TestGateway_Refund_Validations(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "initiator is required") {
 		t.Errorf("expected missing initiator error, got %v", err)
 	}
+
+	// Missing ResultURL
+	gwNoResultURL := &Gateway{
+		cfg: Config{
+			BusinessShortCode:  "174379",
+			InitiatorName:      "init",
+			SecurityCredential: "cred",
+			QueueTimeOutURL:    "https://example.com/timeout",
+		},
+	}
+	_, err = gwNoResultURL.Refund(context.Background(), &paykit.RefundRequest{
+		TransactionID: "LK123",
+		Amount:        paykit.NewKES(10),
+	})
+	if err == nil || !strings.Contains(err.Error(), "result URL is required") {
+		t.Errorf("expected missing result URL error, got %v", err)
+	}
+
+	// Missing QueueTimeOutURL
+	gwNoTimeoutURL := &Gateway{
+		cfg: Config{
+			BusinessShortCode:  "174379",
+			InitiatorName:      "init",
+			SecurityCredential: "cred",
+			ResultURL:          "https://example.com/result",
+		},
+	}
+	_, err = gwNoTimeoutURL.Refund(context.Background(), &paykit.RefundRequest{
+		TransactionID: "LK123",
+		Amount:        paykit.NewKES(10),
+	})
+	if err == nil || !strings.Contains(err.Error(), "queue timeout URL is required") {
+		t.Errorf("expected missing queue timeout URL error, got %v", err)
+	}
 }
 
 func TestGateway_Disburse_Success(t *testing.T) {
@@ -491,6 +714,8 @@ func TestGateway_Disburse_Success(t *testing.T) {
 			BusinessShortCode:  "600000",
 			InitiatorName:      "test_initiator",
 			SecurityCredential: "test_credential",
+			ResultURL:          "https://example.com/result",
+			QueueTimeOutURL:    "https://example.com/timeout",
 		},
 	}
 
@@ -512,6 +737,55 @@ func TestGateway_Disburse_Success(t *testing.T) {
 	}
 	if resp.TransactionID != "AG_B2C_123" {
 		t.Errorf("expected TransactionID AG_B2C_123, got %s", resp.TransactionID)
+	}
+	if resp.ErrorCode != "" {
+		t.Errorf("expected empty ErrorCode on success, got %q", resp.ErrorCode)
+	}
+}
+
+func TestGateway_Disburse_ErrorMapping(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"ConversationID": "AG_B2C_ERR",
+			"OriginatorConversationID": "ORIG_B2C_ERR",
+			"ResponseCode": "1",
+			"ResponseDescription": "Insufficient funds"
+		}`))
+	}))
+	defer server.Close()
+
+	gw := &Gateway{
+		client: &Client{
+			baseURL:      server.URL,
+			httpClient:   testHTTPClient(server.Client()),
+			tokenManager: fakeTokenProvider{},
+		},
+		cfg: Config{
+			BusinessShortCode:  "600000",
+			InitiatorName:      "test_initiator",
+			SecurityCredential: "test_credential",
+			ResultURL:          "https://example.com/result",
+			QueueTimeOutURL:    "https://example.com/timeout",
+		},
+	}
+
+	resp, err := gw.Disburse(context.Background(), &paykit.DisbursementRequest{
+		Amount: paykit.NewKES(200),
+		Phone:  "+254712345678",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Success {
+		t.Error("expected Success to be false")
+	}
+	if resp.Status != paykit.StatusFailed {
+		t.Errorf("expected StatusFailed, got %s", resp.Status)
+	}
+	if resp.ErrorCode != paykit.ErrInsufficientFunds {
+		t.Errorf("expected ErrorCode %q, got %q", paykit.ErrInsufficientFunds, resp.ErrorCode)
 	}
 }
 
@@ -565,6 +839,40 @@ func TestGateway_Disburse_Validations(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "initiator name is required") {
 		t.Errorf("expected missing initiator error, got %v", err)
+	}
+
+	// Missing ResultURL
+	gwNoResultURL := &Gateway{
+		cfg: Config{
+			BusinessShortCode:  "600000",
+			InitiatorName:      "init",
+			SecurityCredential: "cred",
+			QueueTimeOutURL:    "https://example.com/timeout",
+		},
+	}
+	_, err = gwNoResultURL.Disburse(context.Background(), &paykit.DisbursementRequest{
+		Amount: paykit.NewKES(10),
+		Phone:  "0712345678",
+	})
+	if err == nil || !strings.Contains(err.Error(), "result URL is required") {
+		t.Errorf("expected missing result URL error, got %v", err)
+	}
+
+	// Missing QueueTimeOutURL
+	gwNoTimeoutURL := &Gateway{
+		cfg: Config{
+			BusinessShortCode:  "600000",
+			InitiatorName:      "init",
+			SecurityCredential: "cred",
+			ResultURL:          "https://example.com/result",
+		},
+	}
+	_, err = gwNoTimeoutURL.Disburse(context.Background(), &paykit.DisbursementRequest{
+		Amount: paykit.NewKES(10),
+		Phone:  "0712345678",
+	})
+	if err == nil || !strings.Contains(err.Error(), "queue timeout URL is required") {
+		t.Errorf("expected missing queue timeout URL error, got %v", err)
 	}
 }
 
