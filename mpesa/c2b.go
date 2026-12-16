@@ -136,7 +136,7 @@ func (c *Client) doAuthenticatedPost(
 		httpClient = paykit.NewHTTPClient(paykit.HTTPClientConfig{})
 	}
 
-	resp, err := httpClient.Do(ctx, httpReq)
+	resp, err := httpClient.Do(withRateLimitProvider(ctx), httpReq)
 	if err != nil {
 		return fmt.Errorf("mpesa: request failed: %w", err)
 	}

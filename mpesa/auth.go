@@ -141,7 +141,7 @@ func (tm *TokenManager) fetchAccessToken(ctx context.Context) (string, time.Time
 	req.Header.Set("Authorization", "Basic "+auth)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := tm.client.Do(ctx, req)
+	resp, err := tm.client.Do(withRateLimitProvider(ctx), req)
 	if err != nil {
 		return "", time.Time{}, 0, fmt.Errorf("mpesa: oauth request failed: %w", err)
 	}
