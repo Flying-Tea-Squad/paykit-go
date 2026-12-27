@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Flying-Tea-Squad/paykit-go"
+	"github.com/Flying-Tea-Squad/paykit-go/internal/telcoprefix"
 )
 
 // Telco identifies a Kenyan mobile network operator.
@@ -57,11 +58,18 @@ func DetectTelco(phone string) (Telco, error) {
 
 	// FormatKenyanPhone guarantees a 12-digit "254" + 9-digit national number.
 	prefix := normalized[3:6]
-	if operator, ok := kenyanTelcoPrefixes[prefix]; ok {
-		return operator, nil
+	operator, ok := telcoprefix.Lookup(prefix)
+	if !ok {
+		return TelcoUnknown, nil
 	}
-
-	return TelcoUnknown, nil
+	switch operator {
+	case telcoprefix.OperatorSafaricom:
+		return TelcoSafaricom, nil
+	case telcoprefix.OperatorAirtel:
+		return TelcoAirtel, nil
+	default:
+		return TelcoUnknown, nil
+	}
 }
 
 // Option configures a [Router].
