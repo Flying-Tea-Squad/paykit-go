@@ -288,7 +288,7 @@ func (f fakeTokenProvider) GetAccessToken(ctx context.Context) (string, error) {
 	return "test-token", nil
 }
 
-func TestNewMpesaClient_DefaultHTTPClientOptionalIdempotency(t *testing.T) {
+func TestNewClient_DefaultHTTPClientOptionalIdempotency(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
@@ -301,7 +301,7 @@ func TestNewMpesaClient_DefaultHTTPClientOptionalIdempotency(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewMpesaClient(server.URL, nil, "test-passkey", fakeTokenProvider{})
+	client := NewClient(server.URL, nil, "test-passkey", fakeTokenProvider{})
 	if client.httpClient == nil {
 		t.Fatal("expected non-nil default httpClient")
 	}
