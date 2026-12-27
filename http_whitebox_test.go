@@ -356,8 +356,8 @@ func TestCalculateBackoffWithJitter(t *testing.T) {
 
 	for attempt := 1; attempt <= 4; attempt++ {
 		base := baseDelay * time.Duration(1<<uint(attempt-1))
-		minBound := base * 80 / 100
-		maxBound := base * 120 / 100
+		minBound := baseDelay * 80 / 100
+		maxBound := base
 
 		seenDifferent := false
 		var firstDelay time.Duration
@@ -365,7 +365,7 @@ func TestCalculateBackoffWithJitter(t *testing.T) {
 		for i := 0; i < 50; i++ {
 			got := calculateBackoffWithJitter(baseDelay, attempt)
 			if got < minBound || got > maxBound {
-				t.Fatalf("attempt %d iteration %d: delay %v outside expected [%v, %v]",
+				t.Fatalf("attempt %d iteration %d: delay %v outside full-jitter bounds [%v, %v]",
 					attempt, i, got, minBound, maxBound)
 			}
 			if i == 0 {

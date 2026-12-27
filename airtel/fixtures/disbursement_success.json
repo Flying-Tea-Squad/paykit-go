@@ -1,0 +1,17 @@
+{
+  "status": {
+    "code": "200",
+    "message": "Accepted",
+    "success": true,
+    "response_code": "DP00900001001"
+  },
+  "data": {
+    "transaction": {
+      "id": "disb-1",
+      "status": "TIP",
+      "message": "Processing",
+      "statusCode": "200",
+      "transactionId": "AM-TXN-999"
+    }
+  }
+}

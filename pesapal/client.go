@@ -328,14 +328,14 @@ func (c *Client) doAuthorizedJSON(ctx context.Context, method, path string, reqB
 	return nil
 }
 
-func hasPesapalError(err *PesapalError) bool {
+func hasPesapalError(err *APIError) bool {
 	if err == nil {
 		return false
 	}
 	return strings.TrimSpace(err.Message) != "" || err.Code != nil || err.ErrorType != nil
 }
 
-func formatPesapalError(op string, err *PesapalError) error {
+func formatPesapalError(op string, err *APIError) error {
 	if err == nil {
 		return nil
 	}
