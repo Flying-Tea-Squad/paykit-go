@@ -1,0 +1,5 @@
+{
+  "requestId": "16813-1509199-2",
+  "errorCode": "500.001.1001",
+  "errorMessage": "Unable to lock subscriber, a transaction is already in process for the current subscriber (1025)"
+}
