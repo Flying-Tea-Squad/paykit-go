@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -586,6 +588,7 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 		inlineBody     string
 		wantErr        bool
 		wantErrContain string
+		assertRequest  func(t *testing.T, body []byte)
 		invoke         func(ctx context.Context, c *Client) error
 	}{
 		{
@@ -594,6 +597,22 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/stkpush/v1/processrequest",
 			statusCode: http.StatusOK,
 			fixture:    "stk_push_success.json",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got STKPushRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal STKPushRequest: %v", err)
+				}
+				if got.BusinessShortCode != "174379" || got.Amount != 100 || got.PartyA != "254712345678" || got.PartyB != "174379" || got.PhoneNumber != "254712345678" {
+					t.Errorf("unexpected STKPushRequest fields: %+v", got)
+				}
+				if got.CallBackURL != "https://example.test/callback" || got.AccountReference != "INV-1" || got.TransactionDesc != "Test" {
+					t.Errorf("unexpected STKPushRequest metadata fields: %+v", got)
+				}
+				if got.Password == "" || got.Timestamp == "" {
+					t.Errorf("expected generated Password and Timestamp, got password=%q timestamp=%q", got.Password, got.Timestamp)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.STKPush(ctx, STKPushRequest{
 					BusinessShortCode: "174379",
@@ -622,6 +641,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			fixture:        "stk_push_error_1032.json",
 			wantErr:        true,
 			wantErrContain: "1032",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got STKPushRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal STKPushRequest: %v", err)
+				}
+				if got.BusinessShortCode != "174379" || got.Amount != 100 || got.PhoneNumber != "254712345678" || got.CallBackURL != "https://example.test/callback" {
+					t.Errorf("unexpected STKPushRequest fields: %+v", got)
+				}
+				if got.Password == "" || got.Timestamp == "" {
+					t.Errorf("expected generated Password and Timestamp, got password=%q timestamp=%q", got.Password, got.Timestamp)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				_, err := c.STKPush(ctx, STKPushRequest{
 					BusinessShortCode: "174379",
@@ -642,6 +674,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			fixture:        "stk_push_error_1025.json",
 			wantErr:        true,
 			wantErrContain: "1025",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got STKPushRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal STKPushRequest: %v", err)
+				}
+				if got.BusinessShortCode != "174379" || got.Amount != 100 || got.PhoneNumber != "254712345678" || got.CallBackURL != "https://example.test/callback" {
+					t.Errorf("unexpected STKPushRequest fields: %+v", got)
+				}
+				if got.Password == "" || got.Timestamp == "" {
+					t.Errorf("expected generated Password and Timestamp, got password=%q timestamp=%q", got.Password, got.Timestamp)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				_, err := c.STKPush(ctx, STKPushRequest{
 					BusinessShortCode: "174379",
@@ -660,6 +705,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/stkpushquery/v1/query",
 			statusCode: http.StatusOK,
 			fixture:    "stk_query_success.json",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got STKPushQueryRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal STKPushQueryRequest: %v", err)
+				}
+				if got.BusinessShortCode != "174379" || got.CheckoutRequestID != "ws_CO_13012021093521236557" {
+					t.Errorf("unexpected STKPushQueryRequest fields: %+v", got)
+				}
+				if got.Password == "" || got.Timestamp == "" {
+					t.Errorf("expected generated Password and Timestamp, got password=%q timestamp=%q", got.Password, got.Timestamp)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.STKPushQuery(ctx, STKPushQueryRequest{
 					BusinessShortCode: "174379",
@@ -680,6 +738,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/stkpushquery/v1/query",
 			statusCode: http.StatusOK,
 			fixture:    "stk_query_pending.json",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got STKPushQueryRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal STKPushQueryRequest: %v", err)
+				}
+				if got.BusinessShortCode != "174379" || got.CheckoutRequestID != "ws_CO_13012021093521236558" {
+					t.Errorf("unexpected STKPushQueryRequest fields: %+v", got)
+				}
+				if got.Password == "" || got.Timestamp == "" {
+					t.Errorf("expected generated Password and Timestamp, got password=%q timestamp=%q", got.Password, got.Timestamp)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.STKPushQuery(ctx, STKPushQueryRequest{
 					BusinessShortCode: "174379",
@@ -700,6 +771,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/b2c/v1/paymentrequest",
 			statusCode: http.StatusOK,
 			fixture:    "b2c_success.json",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got B2CRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal B2CRequest: %v", err)
+				}
+				if got.InitiatorName != "testapi" || got.CommandID != "BusinessPayment" || got.Amount != 500 || got.PartyA != "600999" || got.PartyB != "254712345678" || got.Remarks != "Payout" {
+					t.Errorf("unexpected B2CRequest fields: %+v", got)
+				}
+				if got.QueueTimeOutURL != "https://example.test/timeout" || got.ResultURL != "https://example.test/result" {
+					t.Errorf("unexpected B2CRequest callback URLs: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.B2CPayment(ctx, B2CRequest{
 					InitiatorName:      "testapi",
@@ -729,6 +813,16 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			fixture:        "b2c_insufficient_funds.json",
 			wantErr:        true,
 			wantErrContain: "Insufficient Funds",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got B2CRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal B2CRequest: %v", err)
+				}
+				if got.InitiatorName != "testapi" || got.CommandID != "BusinessPayment" || got.Amount != 500 || got.PartyA != "600999" || got.PartyB != "254712345678" {
+					t.Errorf("unexpected B2CRequest fields: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				_, err := c.B2CPayment(ctx, B2CRequest{
 					InitiatorName:      "testapi",
@@ -750,6 +844,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/accountbalance/v1/query",
 			statusCode: http.StatusOK,
 			fixture:    "balance_success.json",
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got BalanceRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal BalanceRequest: %v", err)
+				}
+				if got.Initiator != "testapi" || got.CommandID != "AccountBalance" || got.PartyA != "600999" || got.IdentifierType != "4" || got.Remarks != "Balance check" {
+					t.Errorf("unexpected BalanceRequest fields: %+v", got)
+				}
+				if got.QueueTimeOutURL != "https://example.test/timeout" || got.ResultURL != "https://example.test/result" {
+					t.Errorf("unexpected BalanceRequest callback URLs: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.AccountBalance(ctx, BalanceRequest{
 					Initiator:          "testapi",
@@ -776,6 +883,16 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/c2b/v1/registerurl",
 			statusCode: http.StatusOK,
 			inlineBody: `{"OriginatorCoversationID":"orig-c2b-1","ConversationID":"conv-c2b-1","ResponseDescription":"Success"}`,
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got C2BRegisterRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal C2BRegisterRequest: %v", err)
+				}
+				if got.ShortCode != "600999" || got.ResponseType != "Completed" || got.ConfirmationURL != "https://example.test/confirm" || got.ValidationURL != "https://example.test/validate" {
+					t.Errorf("unexpected C2BRegisterRequest fields: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.C2BRegisterURL(ctx, C2BRegisterRequest{
 					ShortCode:       "600999",
@@ -798,6 +915,16 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/c2b/v1/simulate",
 			statusCode: http.StatusOK,
 			inlineBody: `{"OriginatorConversationID":"orig-sim-1","ConversationID":"conv-sim-1","ResponseCode":"0","ResponseDescription":"Accept the service request successfully."}`,
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got C2BSimulateRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal C2BSimulateRequest: %v", err)
+				}
+				if got.ShortCode != "600999" || got.CommandID != "CustomerPayBillOnline" || got.Amount != 100 || got.Msisdn != "254712345678" || got.BillRefNumber != "INV-1" {
+					t.Errorf("unexpected C2BSimulateRequest fields: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.C2BSimulate(ctx, C2BSimulateRequest{
 					ShortCode:     "600999",
@@ -821,6 +948,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/transactionstatus/v1/query",
 			statusCode: http.StatusOK,
 			inlineBody: `{"OriginatorConversationID":"orig-status-1","ConversationID":"conv-status-1","ResponseCode":"0","ResponseDescription":"Accept the service request successfully."}`,
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got StatusRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal StatusRequest: %v", err)
+				}
+				if got.Initiator != "testapi" || got.CommandID != "TransactionStatusQuery" || got.TransactionID != "NEF61H8J60" || got.PartyA != "600999" || got.IdentifierType != "4" || got.Remarks != "Status" {
+					t.Errorf("unexpected StatusRequest fields: %+v", got)
+				}
+				if got.ResultURL != "https://example.test/result" || got.QueueTimeOutURL != "https://example.test/timeout" {
+					t.Errorf("unexpected StatusRequest callback URLs: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.TransactionStatus(ctx, StatusRequest{
 					Initiator:          "testapi",
@@ -848,6 +988,19 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 			wantPath:   "/mpesa/reversal/v1/request",
 			statusCode: http.StatusOK,
 			inlineBody: `{"OriginatorConversationID":"orig-rev-1","ConversationID":"conv-rev-1","ResponseCode":"0","ResponseDescription":"Accept the service request successfully."}`,
+			assertRequest: func(t *testing.T, body []byte) {
+				t.Helper()
+				var got ReversalRequest
+				if err := json.Unmarshal(body, &got); err != nil {
+					t.Fatalf("unmarshal ReversalRequest: %v", err)
+				}
+				if got.Initiator != "testapi" || got.CommandID != "TransactionReversal" || got.TransactionID != "NEF61H8J60" || got.Amount != 100 || got.ReceiverParty != "600999" || got.RecieverIdentifierType != "11" || got.Remarks != "Reversal" {
+					t.Errorf("unexpected ReversalRequest fields: %+v", got)
+				}
+				if got.ResultURL != "https://example.test/result" || got.QueueTimeOutURL != "https://example.test/timeout" {
+					t.Errorf("unexpected ReversalRequest callback URLs: %+v", got)
+				}
+			},
 			invoke: func(ctx context.Context, c *Client) error {
 				resp, err := c.ReverseTransaction(ctx, ReversalRequest{
 					Initiator:              "testapi",
@@ -874,8 +1027,18 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var responseBody []byte
+			if tt.fixture != "" {
+				responseBody = loadMpesaFixture(t, tt.fixture)
+			} else {
+				responseBody = []byte(tt.inlineBody)
+			}
+
 			var authCalls atomic.Int32
-			var gotMethod, gotPath, gotAuth string
+			var mu sync.Mutex
+			var gotMethod, gotPath, gotAuth, gotContentType string
+			var gotBody []byte
+			var gotReadErr error
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/oauth/v1/generate" {
@@ -885,22 +1048,25 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 					return
 				}
 
+				body, err := io.ReadAll(r.Body)
+				mu.Lock()
 				gotMethod = r.Method
 				gotPath = r.URL.Path
 				gotAuth = r.Header.Get("Authorization")
+				gotContentType = r.Header.Get("Content-Type")
+				gotBody = body
+				gotReadErr = err
+				mu.Unlock()
+
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tt.statusCode)
-				if tt.fixture != "" {
-					_, _ = w.Write(loadMpesaFixture(t, tt.fixture))
-					return
-				}
-				_, _ = w.Write([]byte(tt.inlineBody))
+				_, _ = w.Write(responseBody)
 			}))
 			defer server.Close()
 
 			httpClient := testHTTPClient(server.Client())
 			tm := NewTokenManager(httpClient, "key", "secret", server.URL)
-			client := NewMpesaClient(server.URL, httpClient, "test-passkey", tm)
+			client := NewClient(server.URL, httpClient, "test-passkey", tm)
 
 			err := tt.invoke(context.Background(), client)
 			if tt.wantErr {
@@ -914,23 +1080,38 @@ func TestMpesaClientEndpointsWithFixtures(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if gotMethod != tt.wantMethod {
-				t.Errorf("method = %q, want %q", gotMethod, tt.wantMethod)
+			mu.Lock()
+			method, path, auth, contentType, reqBody, readErr := gotMethod, gotPath, gotAuth, gotContentType, gotBody, gotReadErr
+			mu.Unlock()
+
+			if readErr != nil {
+				t.Fatalf("read request body: %v", readErr)
 			}
-			if gotPath != tt.wantPath {
-				t.Errorf("path = %q, want %q", gotPath, tt.wantPath)
+			if method != tt.wantMethod {
+				t.Errorf("method = %q, want %q", method, tt.wantMethod)
 			}
-			if gotAuth != "Bearer cached-token-123" {
-				t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer cached-token-123")
+			if path != tt.wantPath {
+				t.Errorf("path = %q, want %q", path, tt.wantPath)
+			}
+			if auth != "Bearer cached-token-123" {
+				t.Errorf("Authorization = %q, want %q", auth, "Bearer cached-token-123")
+			}
+			if contentType != "application/json" {
+				t.Errorf("Content-Type = %q, want %q", contentType, "application/json")
 			}
 			if authCalls.Load() != 1 {
 				t.Errorf("expected 1 OAuth token request, got %d", authCalls.Load())
+			}
+			if tt.assertRequest != nil {
+				tt.assertRequest(t, reqBody)
 			}
 		})
 	}
 }
 
 func TestMpesaClientTokenCachingAcrossRequests(t *testing.T) {
+	responseBody := loadMpesaFixture(t, "stk_push_success.json")
+
 	var authCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth/v1/generate" {
@@ -940,13 +1121,13 @@ func TestMpesaClientTokenCachingAcrossRequests(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(loadMpesaFixture(t, "stk_push_success.json"))
+		_, _ = w.Write(responseBody)
 	}))
 	defer server.Close()
 
 	httpClient := testHTTPClient(server.Client())
 	tm := NewTokenManager(httpClient, "key", "secret", server.URL)
-	client := NewMpesaClient(server.URL, httpClient, "test-passkey", tm)
+	client := NewClient(server.URL, httpClient, "test-passkey", tm)
 
 	req := STKPushRequest{
 		BusinessShortCode: "174379",
