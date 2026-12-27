@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Flying-Tea-Squad/paykit-go/internal/telcoprefix"
 )
 
 var (
 	// ErrNoGatewayConfigured is returned when an operation is invoked on a Client with no gateways registered.
 	ErrNoGatewayConfigured = errors.New("paykit: no gateway configured")
+
+	// ErrAmbiguousGateway is returned when multiple gateways are registered on a Client
+	// without a default gateway and a request does not specify a provider or match a phone prefix.
+	ErrAmbiguousGateway = errors.New("paykit: ambiguous gateway route; specify metadata[\"provider\"] or configure WithDefaultGateway")
 
 	// ErrDisbursementNotSupported is returned when Disburse is routed to a gateway that does not implement Disburser.
 	ErrDisbursementNotSupported = errors.New("paykit: gateway does not support disbursement")
@@ -47,7 +52,10 @@ func WithDefaultGateway(name string) Option {
 	}
 }
 
-// WithHTTPClient attaches a shared HTTPClient to the Client.
+// WithHTTPClient stores a shared HTTPClient on the Client for retrieval via HTTPClient().
+// It does not retroactively reconfigure gateways that were already constructed and passed to
+// WithGateway; callers who want gateways to share this transport should pass the HTTPClient
+// when constructing each gateway.
 func WithHTTPClient(hc *HTTPClient) Option {
 	return func(c *Client) {
 		if hc != nil {
@@ -117,7 +125,8 @@ func (c *Client) Gateway(name string) (Gateway, error) {
 	return gw, nil
 }
 
-// HTTPClient returns the shared HTTPClient configured on this Client.
+// HTTPClient returns the shared HTTPClient stored via WithHTTPClient, or a default
+// HTTPClient if none was provided.
 func (c *Client) HTTPClient() *HTTPClient {
 	if c == nil {
 		return nil
@@ -136,6 +145,10 @@ func (c *Client) Timeout() time.Duration {
 // Charge initiates a customer payment collection, routing to the provider specified in
 // req.Metadata["provider"], or automatically detecting M-Pesa/Airtel from req.Phone,
 // or falling back to the default (or sole) configured gateway.
+//
+// Because Kenya supports Mobile Number Portability (MNP), prefix-based phone routing reflects
+// original Communication Authority of Kenya (CA) prefix allocations and cannot detect numbers
+// ported to another operator. Pass req.Metadata["provider"] to route ported numbers explicitly.
 func (c *Client) Charge(ctx context.Context, req *ChargeRequest) (*ChargeResponse, error) {
 	if req == nil {
 		return nil, ErrNilRequest
@@ -182,6 +195,10 @@ func (c *Client) Refund(ctx context.Context, req *RefundRequest) (*RefundRespons
 // Disburse transfers funds to a recipient via a gateway implementing Disburser,
 // routing via req.Metadata["provider"], req.Phone prefix detection, or the default
 // (or sole) configured gateway.
+//
+// Because Kenya supports Mobile Number Portability (MNP), prefix-based phone routing reflects
+// original Communication Authority of Kenya (CA) prefix allocations and cannot detect numbers
+// ported to another operator. Pass req.Metadata["provider"] to route ported numbers explicitly.
 func (c *Client) Disburse(ctx context.Context, req *DisbursementRequest) (*DisbursementResponse, error) {
 	if req == nil {
 		return nil, ErrNilRequest
@@ -248,7 +265,7 @@ func (c *Client) resolveGateway(metadata map[string]string, phone string) (Gatew
 		}
 	}
 
-	return nil, ErrNoGatewayConfigured
+	return nil, ErrAmbiguousGateway
 }
 
 func detectProviderFromPhone(phone string) string {
@@ -256,23 +273,14 @@ func detectProviderFromPhone(phone string) string {
 	if err != nil || len(normalized) < 6 {
 		return ""
 	}
-	prefix, err := strconv.Atoi(normalized[3:6])
-	if err != nil {
+	operator, ok := telcoprefix.Lookup(normalized[3:6])
+	if !ok {
 		return ""
 	}
-	switch {
-	case (prefix >= 700 && prefix <= 729) ||
-		(prefix >= 740 && prefix <= 743) ||
-		(prefix >= 745 && prefix <= 748) ||
-		(prefix >= 757 && prefix <= 759) ||
-		(prefix >= 768 && prefix <= 769) ||
-		(prefix >= 790 && prefix <= 799) ||
-		(prefix >= 110 && prefix <= 115):
+	switch operator {
+	case telcoprefix.OperatorSafaricom:
 		return "mpesa"
-	case (prefix >= 730 && prefix <= 739) ||
-		(prefix >= 750 && prefix <= 756) ||
-		(prefix >= 780 && prefix <= 789) ||
-		(prefix >= 100 && prefix <= 106):
+	case telcoprefix.OperatorAirtel:
 		return "airtel"
 	default:
 		return ""
