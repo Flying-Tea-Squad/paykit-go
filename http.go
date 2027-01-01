@@ -91,8 +91,17 @@ type HTTPClientConfig struct {
 	// gateways may result in duplicate charges or disbursements if requests are replayed after transient
 	// transport drops or upstream 5xx errors. Defaults to false.
 	AllowMutatingRetries bool
-	RateLimit            *RateLimitConfig
-	ProviderRateLimits   map[string]RateLimitConfig
+
+	// RateLimit sets the fallback limit used when no provider-specific entry matches.
+	// A non-positive or NaN RequestsPerSecond disables this limiter; Burst values
+	// less than or equal to zero default to one.
+	RateLimit *RateLimitConfig
+
+	// ProviderRateLimits configures independent limits by provider name, URL host,
+	// or URL hostname. Selection checks WithRateLimitProvider first, then req.URL.Host,
+	// then req.URL.Hostname(), and finally RateLimit. A matching entry with a
+	// non-positive or NaN RequestsPerSecond disables limiting for that provider.
+	ProviderRateLimits map[string]RateLimitConfig
 }
 
 // HTTPClient executes HTTP requests for payment provider clients with production-ready defaults,

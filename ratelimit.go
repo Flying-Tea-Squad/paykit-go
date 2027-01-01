@@ -12,11 +12,18 @@ import (
 
 type rateLimitProviderContextKey struct{}
 
+// RateLimitConfig configures a token bucket rate limit for HTTPClient.
 type RateLimitConfig struct {
+	// RequestsPerSecond is the sustained request rate. Values less than or equal
+	// to zero or NaN disable the limiter; positive infinity is unlimited.
 	RequestsPerSecond float64
-	Burst             int
+	// Burst is the maximum number of requests allowed at once. Values less than
+	// or equal to zero default to one.
+	Burst int
 }
 
+// WithRateLimitProvider adds a normalized provider name to ctx for rate limit
+// selection. The name is trimmed and lowercased; a blank name leaves ctx unchanged.
 func WithRateLimitProvider(ctx context.Context, provider string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -28,6 +35,8 @@ func WithRateLimitProvider(ctx context.Context, provider string) context.Context
 	return context.WithValue(ctx, rateLimitProviderContextKey{}, normalized)
 }
 
+// RateLimitProviderFromContext returns the normalized provider name stored in ctx.
+// It reports false when ctx is nil or no non-blank provider name was stored.
 func RateLimitProviderFromContext(ctx context.Context) (string, bool) {
 	if ctx == nil {
 		return "", false
@@ -132,6 +141,11 @@ func (r *providerRateLimiter) wait(ctx context.Context, req *http.Request) error
 		ctx = context.Background()
 	}
 	if err := limiter.Wait(ctx); err != nil {
+		// rate.Limiter may reject a wait that cannot fit before the deadline
+		// without setting ctx.Err(). Preserve the standard timeout identity.
+		if ctx.Err() == nil {
+			return fmt.Errorf("paykit: rate limit wait: %w: %v", context.DeadlineExceeded, err)
+		}
 		return fmt.Errorf("paykit: rate limit wait: %w", err)
 	}
 	return nil
