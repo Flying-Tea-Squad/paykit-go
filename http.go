@@ -124,6 +124,17 @@ type HTTPClientConfig struct {
 	// transport drops or upstream 5xx errors. Defaults to false.
 	AllowMutatingRetries bool
 
+	// RateLimit sets the fallback limit used when no provider-specific entry matches.
+	// A non-positive or NaN RequestsPerSecond disables this limiter; Burst values
+	// less than or equal to zero default to one.
+	RateLimit *RateLimitConfig
+
+	// ProviderRateLimits configures independent limits by provider name, URL host,
+	// or URL hostname. Selection checks WithRateLimitProvider first, then req.URL.Host,
+	// then req.URL.Hostname(), and finally RateLimit. A matching entry with a
+	// non-positive or NaN RequestsPerSecond disables limiting for that provider.
+	ProviderRateLimits map[string]RateLimitConfig
+
 	// TracerProvider is an optional OpenTelemetry TracerProvider for outbound HTTP spans.
 	// When nil, the global OpenTelemetry TracerProvider is used.
 	TracerProvider trace.TracerProvider
@@ -151,6 +162,7 @@ type HTTPClient struct {
 	retryBaseDelay       time.Duration
 	idempotencyPolicy    IdempotencyPolicy
 	allowMutatingRetries bool
+	rateLimiter          *providerRateLimiter
 	retryPolicy          RetryPolicy
 	tracer               trace.Tracer
 	httpCalls            metric.Int64Counter
@@ -249,6 +261,7 @@ func NewHTTPClient(config HTTPClientConfig) *HTTPClient {
 		retryBaseDelay:       retryBaseDelay,
 		idempotencyPolicy:    config.IdempotencyPolicy,
 		allowMutatingRetries: config.AllowMutatingRetries,
+		rateLimiter:          newProviderRateLimiter(config.RateLimit, config.ProviderRateLimits),
 		retryPolicy:          policy,
 		tracer:               tracer,
 		httpCalls:            calls,
@@ -370,6 +383,12 @@ func (c *HTTPClient) execute(ctx context.Context, req *http.Request) (*http.Resp
 				attemptReq.Header = make(http.Header)
 			}
 			attemptReq.Header.Set(headerIdempotencyKey, idempotencyKey)
+		}
+		if err := c.waitForRateLimit(ctx, attemptReq); err != nil {
+			if lastErr != nil {
+				return nil, fmt.Errorf("%w: previous request error: %v", err, lastErr)
+			}
+			return nil, err
 		}
 
 		attrs := []attribute.KeyValue{
@@ -694,6 +713,13 @@ func sleepFor(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func (c *HTTPClient) waitForRateLimit(ctx context.Context, req *http.Request) error {
+	if c == nil || c.rateLimiter == nil {
+		return nil
+	}
+	return c.rateLimiter.wait(ctx, req)
 }
 
 func (c *HTTPClient) logDebug(message string, args ...any) {
