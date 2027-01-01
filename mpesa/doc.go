@@ -1,9 +1,9 @@
 // Package mpesa is the Safaricom M-Pesa (Daraja 2.0) provider for PayKit-Go.
 //
 // It lets an application collect payments from Kenyan customers with STK Push,
-// query the state of a push, reverse a transaction, and pay out to a customer
-// phone (B2C), all through the shared [github.com/Flying-Tea-Squad/paykit-go]
-// types.
+// query the state of a push, reverse a transaction, pay out to a customer phone
+// (B2C), and query organization account balances, all through the shared
+// [github.com/Flying-Tea-Squad/paykit-go] types.
 //
 // # Getting started
 //
@@ -16,7 +16,8 @@
 // # Capabilities
 //
 // Gateway implements [github.com/Flying-Tea-Squad/paykit-go.Gateway],
-// [github.com/Flying-Tea-Squad/paykit-go.Disburser], and
+// [github.com/Flying-Tea-Squad/paykit-go.Disburser],
+// [github.com/Flying-Tea-Squad/paykit-go.BalanceChecker], and
 // [github.com/Flying-Tea-Squad/paykit-go.WebhookHandler]:
 //
 //   - [Gateway.Charge] starts an STK Push. The customer gets a prompt on their
@@ -27,6 +28,9 @@
 //   - [Gateway.Refund] requests a reversal of a completed transaction.
 //   - [Gateway.Disburse] sends money from the business account to a customer
 //     phone (B2C). Daraja processes it asynchronously.
+//   - [Gateway.CheckBalance] submits an organization account balance inquiry.
+//     Daraja acknowledges the request synchronously and delivers ledger
+//     balances asynchronously to ResultURL.
 //   - [Gateway.ParseAndVerify] verifies and normalizes incoming STK Push, C2B,
 //     and B2C/async Result webhook requests into a shared [paykit.Event].
 //

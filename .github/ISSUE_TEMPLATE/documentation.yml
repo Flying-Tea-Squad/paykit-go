@@ -1,0 +1,33 @@
+name: Documentation
+description: Report missing, unclear, or inaccurate documentation
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us improve **paykit-go** documentation (`README.md`, `docs/`, `CONTRIBUTING.md`, or Go doc comments).
+
+  - type: input
+    id: doc_location
+    attributes:
+      label: Affected Document / Package (Optional)
+      description: File path, section heading, or pkg.go.dev symbol/URL.
+      placeholder: "README.md#quickstart or docs/..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What needs improvement?
+      description: Describe what is missing, unclear, outdated, or inaccurate.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested Change (Optional)
+      description: Any proposed wording, examples, or links.
+    validations:
+      required: false

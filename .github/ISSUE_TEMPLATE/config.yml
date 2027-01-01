@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a Question / Start a Discussion
+    url: https://github.com/Flying-Tea-Squad/paykit-go/discussions
+    about: Ask usage questions, share integration tips, or start an open-ended discussion with maintainers and the community.
+  - name: Report a Security Vulnerability
+    url: https://github.com/Flying-Tea-Squad/paykit-go/security/advisories/new
+    about: Please report security vulnerabilities privately via GitHub Security Advisories rather than opening a public issue.
+  - name: Contributing Guide
+    url: https://github.com/Flying-Tea-Squad/paykit-go/blob/main/CONTRIBUTING.md
+    about: Read development setup, testing standards, and PR guidelines before contributing.

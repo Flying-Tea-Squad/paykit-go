@@ -1,0 +1,16 @@
+{
+  "status": {
+    "code": "200",
+    "message": "Success",
+    "success": true,
+    "response_code": "DP00800001001"
+  },
+  "data": {
+    "transaction": {
+      "id": "airtel-tx-123",
+      "status": "TIP",
+      "message": "USSD push sent",
+      "statusCode": "200"
+    }
+  }
+}

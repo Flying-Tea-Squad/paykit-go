@@ -260,7 +260,9 @@ func TestGetAccessTokenNilContext(t *testing.T) {
 	}))
 	defer server.Close()
 
-	token, err := newAuthTestManager(server).GetAccessToken(nil) //nolint:staticcheck // intentionally testing nil context handling
+	// nilCtx exercises GetAccessToken's nil-context fallback (substitutes Background).
+	var nilCtx context.Context
+	token, err := newAuthTestManager(server).GetAccessToken(nilCtx)
 	if err != nil || token != "token" {
 		t.Fatalf("token=%q, error=%v", token, err)
 	}

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Airtel Money & Multi-Telco Documentation (`airtel`, `telco`)**:
+  - Package-level `doc.go` overviews and runnable `Example*` tests (`ExampleNew`, `ExampleGateway_QueryStatus`, `ExampleDetectTelco`, `ExampleNewRouter`, `ExampleRouter_ResolveGateway`, `ExampleRouter_Charge`, `ExampleRouter_Disburse`).
+  - Complete consumer-centric Godoc comments across exported `airtel` types, constructors, and struct fields.
+
+### Changed
+
+- Renamed `mpesa.NewMpesaClient` to `mpesa.NewClient` and `pesapal.PesapalError` to `pesapal.APIError` to follow idiomatic Go naming conventions without package-name stuttering.
+
+### Removed
+
+- Removed deprecated legacy request and response types (`paykit.PurchaseRequest`, `paykit.AuthorizeRequest`, `paykit.CaptureRequest`, `paykit.VoidRequest`, `paykit.Response`).
+- Removed deprecated `mpesa.CB2SimulateRequest` alias and stuttering `mpesa.MpesaGateway` alias.
+
 ## [0.2.0] - 2026-12-03
 
 Initial pre-1.0 public release consolidating **Milestone 1 (Core Architecture, Domain Types & Transport)** and **Milestone 2 (Unified Webhook & Event Engine)**, alongside foundational M-Pesa, Airtel Money, Pesapal, and testing components already merged on `main`.
